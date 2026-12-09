@@ -92,6 +92,109 @@ Usage:
 
 For more information about system extensions, see the [systemd-sysext documentation](https://www.freedesktop.org/software/systemd/man/latest/systemd-sysext.html).
 
+## `sysupdate`
+
+Build signed update channels for portable services, sysexts, and confexts. Publish
+those channels to Tigris through its S3 API. Each component has its own channel.
+The operator controls payload activation after each download.
+
+See the [sysupdate guide](sysupdate.md) for signing, trusted bootstrap installation,
+publication recovery, and node acceptance tests.
+
+### `sysupdate.build`
+
+Build a local channel and a bootstrap confext from an existing image:
+
+```js
+const image = portable.build(ingressdPackage);
+
+if (image) {
+  const release = sysupdate.build({
+    component: "ingressd",
+    version: ingressdPackage.version,
+    goarch: ingressdPackage.goarch,
+    image,
+    baseURL: "https://updates.example.org/stable",
+    outputDir: "dist/sysupdate",
+    signingFingerprint: yeet.getenv("RELEASE_SIGNING_FINGERPRINT"),
+  });
+
+  sysupdate.publish({
+    ...release,
+    destination: "s3://release-bucket/stable",
+    signingFingerprint: yeet.getenv("RELEASE_SIGNING_FINGERPRINT"),
+  });
+}
+```
+
+`image` can also be the path from `sysext.build` or `confext.build`. The empty-path
+guard handles image builds that the `--filter` expression skips.
+
+All input fields are required:
+
+| Field                | Meaning                                                                |
+| :------------------- | :--------------------------------------------------------------------- |
+| `component`          | Named sysupdate component, such as `ingressd`.                         |
+| `version`            | Package version used in the channel filename.                          |
+| `goarch`             | Go architecture used in the channel path and filename.                 |
+| `image`              | Existing image path. Yeet preserves its bytes.                         |
+| `baseURL`            | Public HTTPS root for channels, without the component or architecture. |
+| `outputDir`          | Local root for the channel and bootstrap outputs.                      |
+| `signingFingerprint` | Full fingerprint of the signing key or signing subkey in GnuPG.        |
+
+The result contains `channelDir`, `confextPath`, `component`, `goarch`, and `baseURL`.
+The example produces this layout:
+
+```text
+dist/sysupdate/
+  ingressd/amd64/
+    ingressd_1.31.0_amd64.raw
+    SHA256SUMS
+    SHA256SUMS.gpg
+  bootstrap/ingressd/amd64/
+    ingressd-updates.raw
+```
+
+Yeet retains canonical images already in the local channel directory. It signs a
+sorted SHA-256 manifest that includes those images. A different image with the
+same canonical filename causes an error. The input filename does not need to
+match the channel filename. Build refuses to replace outputs while a publication
+transaction is pending. Resume that transaction with `sysupdate.publish` alone.
+
+### `sysupdate.publish`
+
+Publish a build result to an S3 destination:
+
+```js
+const published = sysupdate.publish({
+  ...release,
+  destination: "s3://release-bucket/stable",
+  signingFingerprint: yeet.getenv("RELEASE_SIGNING_FINGERPRINT"),
+});
+```
+
+The result contains `channelURL` and `bootstrapURL`. The public `baseURL` must map
+to the bucket and prefix in `destination`. Yeet does not configure bucket access
+or custom domains.
+
+Publish reads and verifies the existing remote manifest before it merges local
+versions. It retains all advertised versions, including releases absent from the
+local directory. Publish signs the merged manifest, so a YubiKey can request a
+PIN or touch during this call. Existing version filenames are immutable.
+
+The publisher uses the AWS SDK credential chain. The default endpoint is
+`https://t3.storage.dev`, and the default region is `auto`. `AWS_ENDPOINT_URL_S3`
+overrides `AWS_ENDPOINT_URL`, which overrides the default endpoint. Credentials
+can come from `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`.
+
+Yeet uploads images before the signature and manifest. It serializes channel
+writers with a remote lock. It retains local recovery files after an interrupted
+publication. Retry `sysupdate.publish` alone with the same arguments to resume the
+saved signed pair. Do not rerun the full build-and-publish recipe while the
+transaction is pending. The local images and bootstrap must remain unchanged.
+See the [recovery procedure](sysupdate.md#recover-an-interrupted-publication) before
+you change any lock or recovery file.
+
 ## `docker`
 
 Aliases for `docker` commands.

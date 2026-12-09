@@ -232,6 +232,8 @@ func main() {
 		return result
 	})
 
+	registerSysupdate(ctx, vm)
+
 	vm.Set("confext", map[string]any{
 		"build": packageBuilder(buildFilter, "confext", linuxOnly(mkportable.Confext)),
 		"name":  "confext",

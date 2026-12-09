@@ -3,6 +3,7 @@ package pkgmeta
 import (
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/TecharoHQ/yeet/internal"
 	"github.com/goreleaser/nfpm/v2/files"
@@ -123,10 +124,19 @@ func (p Package) CopyTree(dir string) (files.Contents, error) {
 			return nil
 		}
 
+		dest := path[len(dir)+1:]
+
+		// Files in /etc are configuration files. The package manager must
+		// not overwrite the changes of the administrator on upgrade.
+		typ := files.TypeFile
+		if strings.HasPrefix(filepath.ToSlash(dest), "etc/") {
+			typ = files.TypeConfigNoReplace
+		}
+
 		contents = append(contents, &files.Content{
-			Type:        files.TypeFile,
+			Type:        typ,
 			Source:      path,
-			Destination: path[len(dir)+1:],
+			Destination: dest,
 			FileInfo: &files.ContentFileInfo{
 				MTime: internal.SourceEpoch(),
 			},

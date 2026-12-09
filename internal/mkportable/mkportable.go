@@ -28,17 +28,26 @@ ARCHITECTURE={{.Arch}}
 `
 
 func Confext(p pkgmeta.Package) (foutpath string, err error) {
+	return ConfextTo(p, *internal.PackageDestDir)
+}
+
+// ConfextTo builds a confext in dest without changing the global package destination.
+func ConfextTo(p pkgmeta.Package, dest string) (foutpath string, err error) {
 	oldBuild := p.Build
 	buildFunc := func(bi pkgmeta.BuildInput) {
 		oldBuild(bi)
 
-		os.MkdirAll(filepath.Join(bi.Output, "etc", "extension-release.d"), 0755)
-		os.WriteFile(filepath.Join(bi.Output, "etc", "extension-release.d", "extension-release."+p.Name), []byte(confextReleaseTemplate), 0666)
+		if err := os.MkdirAll(filepath.Join(bi.Output, "etc", "extension-release.d"), 0755); err != nil {
+			panic(err)
+		}
+		if err := os.WriteFile(filepath.Join(bi.Output, "etc", "extension-release.d", "extension-release."+p.Name), []byte(confextReleaseTemplate), 0644); err != nil {
+			panic(err)
+		}
 	}
 
 	p.Build = buildFunc
 
-	return build(p, "confext")
+	return buildTo(p, "confext", dest)
 }
 
 // Maps GOARCH (key) to Systemd Architecture (value)
@@ -159,9 +168,14 @@ func Portable(p pkgmeta.Package) (foutpath string, err error) {
 }
 
 func build(p pkgmeta.Package, method string) (foutpath string, err error) {
+	return buildTo(p, method, *internal.PackageDestDir)
+}
+
+func buildTo(p pkgmeta.Package, method, dest string) (foutpath string, err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			if err, ok := r.(error); ok {
+			if recovered, ok := r.(error); ok {
+				err = recovered
 				slog.Error("mkportable: error while building", "err", err)
 			} else {
 				err = fmt.Errorf("%v", r)
@@ -170,8 +184,8 @@ func build(p pkgmeta.Package, method string) (foutpath string, err error) {
 		}
 	}()
 
-	os.MkdirAll(*internal.PackageDestDir, 0755)
-	os.WriteFile(filepath.Join(*internal.PackageDestDir, ".gitignore"), []byte("*\n!.gitignore"), 0644)
+	os.MkdirAll(dest, 0755)
+	os.WriteFile(filepath.Join(dest, ".gitignore"), []byte("*\n!.gitignore"), 0644)
 
 	if p.Version == "" {
 		p.Version = internal.GitVersion()
@@ -213,12 +227,18 @@ func build(p pkgmeta.Package, method string) (foutpath string, err error) {
 
 	p.Build(bi)
 
-	foutpath = filepath.Join(*internal.PackageDestDir, fmt.Sprintf("%s_%s_%s_%s.raw", p.Name, p.Version, p.Goarch, method))
+	foutpath = filepath.Join(dest, fmt.Sprintf("%s_%s_%s_%s.raw", p.Name, p.Version, p.Goarch, method))
 	fout, err := os.Create(foutpath)
 	if err != nil {
 		return "", err
 	}
 	defer fout.Close()
+
+	// The EROFS checksum reads a complete first block, including for tiny
+	// confexts whose metadata and inline files occupy less than one block.
+	if err := fout.Truncate(1 << 12); err != nil {
+		return "", err
+	}
 
 	opts := []erofs.BuildOption{
 		erofs.WithBlockSize(12),

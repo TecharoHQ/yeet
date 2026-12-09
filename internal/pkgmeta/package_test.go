@@ -154,3 +154,44 @@ func TestCopyTreeForNonEmpty(t *testing.T) {
 		t.Fatalf("unexpected source, expected %s, got %s", expected, src)
 	}
 }
+
+func TestCopyTreeFileTypes(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		path string
+		want string
+	}{
+		{name: "binary", path: "usr/bin/hello", want: files.TypeFile},
+		{name: "package config", path: "etc/hello/default.env", want: files.TypeConfigNoReplace},
+		{name: "init script", path: "etc/init.d/hello", want: files.TypeConfigNoReplace},
+		{name: "etc lookalike directory", path: "etcetera/hello", want: files.TypeFile},
+		{name: "nested etc directory", path: "usr/share/hello/etc/example.env", want: files.TypeFile},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tmp := t.TempDir()
+			path := filepath.Join(tmp, filepath.FromSlash(tc.path))
+
+			if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, nil, 0644); err != nil {
+				t.Fatal(err)
+			}
+
+			p := yeettest.HelloFixture(t, "", "", "", nil)
+
+			cs, err := p.CopyTree(tmp)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if len(cs) != 1 {
+				t.Fatalf("expected exactly one output, got %v", cs)
+			}
+
+			if got := cs[0].Type; got != tc.want {
+				t.Errorf("wrong type for %s: want %q, got %q", tc.path, tc.want, got)
+			}
+		})
+	}
+}

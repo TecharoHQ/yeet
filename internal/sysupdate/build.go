@@ -103,6 +103,10 @@ func Build(ctx context.Context, o BuildOptions) (Release, error) {
 	if err := os.WriteFile(manifest, renderManifest(entries), 0644); err != nil {
 		return Release{}, err
 	}
+	publicKey, err := exportPublicKey(ctx, o.SigningFingerprint)
+	if err != nil {
+		return Release{}, err
+	}
 	// Build the confext before prompting for a signing key.
 	confext, err := mkportable.ConfextTo(pkgmeta.Package{Name: o.Component + "-updates", Version: o.Version, Goarch: o.Goarch, Platform: "linux", Build: func(bi pkgmeta.BuildInput) {
 		path := filepath.Join(bi.Output, "etc", "sysupdate."+o.Component+".d", "10-image.transfer")
@@ -110,6 +114,13 @@ func Build(ctx context.Context, o BuildOptions) (Release, error) {
 			panic(err)
 		}
 		if err := os.WriteFile(path, []byte(transfer(o.Component, o.Goarch, r.BaseURL)), 0644); err != nil {
+			panic(err)
+		}
+		keyPath := filepath.Join(bi.Output, "etc", "yeet", "keys", o.Component+".gpg")
+		if err := os.MkdirAll(filepath.Dir(keyPath), 0755); err != nil {
+			panic(err)
+		}
+		if err := os.WriteFile(keyPath, publicKey, 0644); err != nil {
 			panic(err)
 		}
 	}}, filepath.Join(stage, "confext"))

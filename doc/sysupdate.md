@@ -1,8 +1,8 @@
 # Signed sysupdate channels
 
 A sysupdate channel contains immutable images and a signed SHA-256 manifest. A
-small bootstrap confext installs the transfer instructions on each node. Later
-releases only need a channel publication.
+small bootstrap confext installs the transfer instructions and signing public key
+on each node. Later releases only need a channel publication.
 
 Yeet supports images from `portable.build`, `sysext.build`, and `confext.build`.
 Use a different component for each payload. The bootstrap confext is separate
@@ -129,7 +129,13 @@ The bootstrap image contains these files:
 etc/
   extension-release.d/extension-release.ingressd-updates
   sysupdate.ingressd.d/10-image.transfer
+  yeet/keys/ingressd.gpg
 ```
+
+Yeet exports the public certificate for `signingFingerprint` from GnuPG into
+`/etc/yeet/keys/ingressd.gpg`. The binary keyring includes the primary certificate
+and selected signing subkey when applicable. It contains no private key material.
+A missing public key stops the build before it installs any outputs.
 
 The existing confext builder supplies the extension-release file. The transfer
 uses the final HTTPS URL and leaves `@v` literal:
@@ -163,28 +169,27 @@ separate detached signature with an independently trusted key before installatio
 Yeet does not generate that bootstrap signature. The channel manifest signature
 does not authenticate the bootstrap image.
 
-Provision the channel public key through the same trusted process. The bootstrap
-selects the update source, so downloading it from that source alone does not
-establish trust.
+The trusted bootstrap provisions both the update source and its public key.
+The included key authenticates subsequent channel releases, not the bootstrap
+itself. Downloading the bootstrap from that source alone does not establish trust.
 
-1. Obtain the trusted `ingressd-updates.raw` and `release-public.gpg` files.
-2. Install the key and bootstrap:
+1. Obtain the trusted `ingressd-updates.raw` file.
+2. Install the bootstrap:
 
    ```sh
-   doas install -D -m 0644 release-public.gpg /var/lib/yeet/keys/ingressd.gpg
    doas install -D -m 0644 ingressd-updates.raw /var/lib/confexts/ingressd-updates.raw
    doas systemd-confext refresh
    cat /etc/sysupdate.ingressd.d/10-image.transfer
    doas install -d /var/lib/yeet/ingressd
    ```
 
-3. Verify that the transfer contents match the expected source and target.
+3. Verify the transfer contents and bundled key fingerprint against your trusted provisioning records.
 4. List and download the channel images:
 
    ```sh
-   doas env SYSTEMD_OPENPGP_KEYRING=/var/lib/yeet/keys/ingressd.gpg \
+   doas env SYSTEMD_OPENPGP_KEYRING=/etc/yeet/keys/ingressd.gpg \
        /usr/lib/systemd/systemd-sysupdate --component=ingressd list
-   doas env SYSTEMD_OPENPGP_KEYRING=/var/lib/yeet/keys/ingressd.gpg \
+   doas env SYSTEMD_OPENPGP_KEYRING=/etc/yeet/keys/ingressd.gpg \
        /usr/lib/systemd/systemd-sysupdate --component=ingressd update
    readlink -e /var/lib/yeet/ingressd/current
    ```
@@ -289,8 +294,10 @@ network tests do not replace these checks.
 2. Compare the canonical image with the input using `cmp`.
 3. Repeat with an image from the current Yeet builder.
 4. Inspect the bootstrap image with an EROFS reader or a read-only mount.
-5. Verify the exact release and transfer paths from the bootstrap contents section.
+5. Verify the release, transfer, and public-key paths from the bootstrap contents section.
 6. Verify that no extra package directory contains the transfer file.
+7. Verify the channel signature using only the bundled public key.
+8. Verify that the bundled key contains no secret key material.
 
 ### Tigris publication and retries
 
@@ -309,7 +316,7 @@ network tests do not replace these checks.
 
 ### Node download and trust failures
 
-1. Install the trusted bootstrap and key through the procedure in this guide.
+1. Install the trusted bootstrap through the procedure in this guide.
 2. Refresh confexts and verify component discovery with `list`.
 3. Run `update` against the channel with two signed versions.
 4. Verify the selected version and the resolved `current` link.

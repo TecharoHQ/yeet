@@ -155,6 +155,13 @@ dist/sysupdate/
     ingressd-updates.raw
 ```
 
+The bootstrap includes the transfer configuration and a binary public keyring at
+`/etc/yeet/keys/<component>.gpg`. Yeet exports the public certificate for
+`signingFingerprint`, including its signing subkey when applicable. No separate
+key file argument or private-key export is needed. Use this keyring with
+`SYSTEMD_OPENPGP_KEYRING` when running sysupdate. Deliver the bootstrap through a
+trusted process; its bundled key does not authenticate the bootstrap itself.
+
 Yeet retains canonical images already in the local channel directory. It signs a
 sorted SHA-256 manifest that includes those images. A different image with the
 same canonical filename causes an error. The input filename does not need to

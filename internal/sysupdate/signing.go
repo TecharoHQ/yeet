@@ -21,6 +21,26 @@ func normalizeFingerprint(fingerprint string) (string, error) {
 	return strings.ToUpper(fingerprint), nil
 }
 
+// exportPublicKey exports the public certificate, including the selected signing
+// subkey and its binding to the primary key. It never requests secret key material.
+func exportPublicKey(ctx context.Context, fingerprint string) ([]byte, error) {
+	fingerprint, err := normalizeFingerprint(fingerprint)
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.CommandContext(ctx, "gpg", "--batch", "--no-armor", "--export", fingerprint+"!")
+	cmd.Stdin, cmd.Stderr = os.Stdin, os.Stderr
+	key, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("export signing public key: %w", err)
+	}
+	// GnuPG can succeed without exporting anything when no key matches.
+	if len(key) == 0 {
+		return nil, fmt.Errorf("no public key exported for signing fingerprint %s", fingerprint)
+	}
+	return key, nil
+}
+
 // sign delegates key access and PIN entry to GnuPG, including smartcard keys.
 func sign(ctx context.Context, fingerprint, manifestPath, signaturePath string) error {
 	fingerprint, err := normalizeFingerprint(fingerprint)

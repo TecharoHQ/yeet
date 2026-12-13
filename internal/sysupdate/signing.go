@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 )
@@ -26,7 +27,7 @@ func sign(ctx context.Context, fingerprint, manifestPath, signaturePath string) 
 	if err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(ctx, "gpg", "--batch", "--no-armor", "--no-textmode", "--local-user", fingerprint+"!", "--detach-sign", "--output", signaturePath, manifestPath)
+	cmd := exec.CommandContext(ctx, "gpg", "--batch", "--no-armor", "--no-textmode", "--local-user", fingerprint+"!", "--detach-sign", "--output", filepath.ToSlash(signaturePath), filepath.ToSlash(manifestPath))
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("sign manifest: %w", err)
@@ -40,7 +41,7 @@ func verify(ctx context.Context, fingerprint, manifestPath, signaturePath string
 	if err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(ctx, "gpg", "--batch", "--status-fd=1", "--verify", signaturePath, manifestPath)
+	cmd := exec.CommandContext(ctx, "gpg", "--batch", "--status-fd=1", "--verify", filepath.ToSlash(signaturePath), filepath.ToSlash(manifestPath))
 	var status bytes.Buffer
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, &status, os.Stderr
 	if err := cmd.Run(); err != nil {

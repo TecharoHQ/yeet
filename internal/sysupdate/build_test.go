@@ -19,16 +19,26 @@ func testSigningKey(t *testing.T) string {
 	if _, err := exec.LookPath("gpg"); err != nil {
 		t.Skip("gpg unavailable")
 	}
-	home := t.TempDir()
+	// A relative home works with both native Windows GnuPG and Git for Windows
+	// GnuPG, which interprets drive-letter home paths as relative Unix paths.
+	home, err := os.MkdirTemp(".", ".gnupg-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(home); err != nil {
+			t.Error(err)
+		}
+	})
 	if err := os.Chmod(home, 0700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("GNUPGHOME", home)
+	t.Cleanup(func() { _ = exec.Command("gpgconf", "--homedir", home, "--kill", "gpg-agent").Run() })
 	cmd := exec.Command("gpg", "--batch", "--pinentry-mode", "loopback", "--passphrase", "", "--quick-generate-key", "Yeet Test <test@example.invalid>", "ed25519", "sign", "0")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("generate key: %s: %v", out, err)
 	}
-	t.Cleanup(func() { _ = exec.Command("gpgconf", "--homedir", home, "--kill", "gpg-agent").Run() })
 	out, err := exec.Command("gpg", "--batch", "--with-colons", "--list-secret-keys").Output()
 	if err != nil {
 		t.Fatal(err)

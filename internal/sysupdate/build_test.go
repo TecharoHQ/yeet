@@ -98,6 +98,10 @@ func TestBuildCopiesRetainsAndCreatesConfext(t *testing.T) {
 	if _, err := fs.Stat(imageFS, "etc/extension-release.d/extension-release.ingressd-updates"); err != nil {
 		t.Fatal(err)
 	}
+	// Windows cannot replace the bootstrap while this inspection handle is open.
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
 	o.Version = "1.32.0"
 	o.Image = filepath.Join(filepath.Dir(o.Image), "ingressd_1.32.0_amd64_portable.raw")
 	if err := os.WriteFile(o.Image, []byte("new image"), 0644); err != nil {

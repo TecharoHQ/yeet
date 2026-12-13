@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -66,7 +67,10 @@ func TestBootstrapContainsPublicSigningCertificate(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if info.Mode().Perm() != 0644 {
+			// Windows reports writable files as 0666 rather than preserving
+			// the POSIX mode passed to WriteFile.
+			mode := info.Mode().Perm()
+			if mode != 0644 && !(runtime.GOOS == "windows" && mode == 0666) {
 				t.Fatalf("key permissions: %v", info.Mode())
 			}
 			if len(key) == 0 || bytes.Contains(key, []byte("-----BEGIN")) {

@@ -231,6 +231,10 @@ Yeet creates this file exclusively and removes it on normal exit. A process cras
 can leave the local file behind. Publication recovery files use a `.publish-<hash>`
 directory inside the channel directory. Keep these files until publication succeeds.
 
+Publication syncs recovery file contents before updating remote metadata. On
+Windows, directory-entry durability is best effort because directory flushing
+through Go's file handle is unsupported. Unix hosts also sync those directories.
+
 Yeet uploads immutable images first, then the bootstrap. It uploads the signature
 before the manifest and sets cache revalidation for both metadata files. It
 verifies the public HTTPS metadata against the saved pair before it reports

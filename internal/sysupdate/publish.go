@@ -15,6 +15,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -367,6 +368,11 @@ func syncDirectory(dir string) error {
 	f, err := os.Open(dir)
 	if err != nil {
 		return err
+	}
+	// Windows rejects FlushFileBuffers on this directory handle. Keep file
+	// contents synced, but treat directory-entry durability as best effort.
+	if runtime.GOOS == "windows" {
+		return f.Close()
 	}
 	return errors.Join(f.Sync(), f.Close())
 }

@@ -2,6 +2,7 @@ package mkrpm
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/Masterminds/semver/v3"
 	"github.com/TecharoHQ/yeet/internal/gpgtest"
+	"github.com/TecharoHQ/yeet/internal/pkgmeta"
 	"github.com/TecharoHQ/yeet/internal/yeet"
 	"github.com/TecharoHQ/yeet/internal/yeettest"
 	"github.com/cavaliergopher/rpm"
@@ -52,6 +54,50 @@ func TestBuild(t *testing.T) {
 		t.Fatalf("failed to open rpm file: %v", err)
 	}
 	defer fin.Close()
+}
+
+func TestBuildConfigFiles(t *testing.T) {
+	fname := yeettest.BuildCustomHello(t, Build, yeettest.BuildHelloInput{
+		Version: "1.0.0",
+		Fatal:   true,
+
+		GOOS:   "linux",
+		GOARCH: "amd64",
+	}, func(bi pkgmeta.BuildInput) {
+		err := errors.Join(
+			os.MkdirAll(bi.Etc, 0755),
+			os.WriteFile(filepath.Join(bi.Etc, "default.env"), []byte("HELLO=world\n"), 0644),
+		)
+		if err != nil {
+			t.Errorf("failed to build test package: %s", err)
+		}
+	})
+
+	pkg, err := rpm.Open(fname)
+	if err != nil {
+		t.Fatalf("failed to open rpm file: %v", err)
+	}
+
+	want := map[string]int64{
+		"/etc/hello/default.env": rpm.FileFlagConfig | rpm.FileFlagNoReplace,
+		"/usr/bin/yeet-hello":    rpm.FileFlagNone,
+	}
+
+	for _, fi := range pkg.Files() {
+		wantFlags, ok := want[fi.Name()]
+		if !ok {
+			continue
+		}
+		delete(want, fi.Name())
+
+		if got := fi.Flags(); got != wantFlags {
+			t.Errorf("wrong flags for %s: want %#x, got %#x", fi.Name(), wantFlags, got)
+		}
+	}
+
+	for name := range want {
+		t.Errorf("file %s not found in package", name)
+	}
 }
 
 func TestBuildError(t *testing.T) {

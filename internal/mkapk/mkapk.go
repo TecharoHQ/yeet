@@ -150,7 +150,7 @@ func fixMetadata(contents files.Contents) error {
 		// fix mtime
 		c.FileInfo.MTime = internal.SourceEpoch()
 
-		if c.Type == files.TypeFile {
+		if c.Type == files.TypeFile || c.Type == files.TypeConfigNoReplace {
 			// fix mode
 			dir := filepath.Dir(c.Destination)
 			if dir == "/etc/init.d" {

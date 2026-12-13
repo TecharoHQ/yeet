@@ -2,7 +2,10 @@ package mkdeb
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -10,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/TecharoHQ/yeet/internal/gpgtest"
+	"github.com/TecharoHQ/yeet/internal/pkgmeta"
 	"github.com/TecharoHQ/yeet/internal/yeet"
 	"github.com/TecharoHQ/yeet/internal/yeettest"
 	"pault.ag/go/debian/deb"
@@ -40,6 +44,84 @@ func TestBuild(t *testing.T) {
 	if debFile.Control.Version.Empty() {
 		t.Error("version is empty")
 	}
+}
+
+func TestBuildConffiles(t *testing.T) {
+	fname := yeettest.BuildCustomHello(t, Build, yeettest.BuildHelloInput{
+		Version: "1.0.0",
+		Fatal:   true,
+
+		GOOS:   "linux",
+		GOARCH: "amd64",
+	}, func(bi pkgmeta.BuildInput) {
+		err := errors.Join(
+			os.MkdirAll(bi.Etc, 0755),
+			os.WriteFile(filepath.Join(bi.Etc, "default.env"), []byte("HELLO=world\n"), 0644),
+		)
+		if err != nil {
+			t.Errorf("failed to build test package: %s", err)
+		}
+	})
+
+	debFile, close, err := deb.LoadFile(fname)
+	if err != nil {
+		t.Fatalf("failed to load deb file: %v", err)
+	}
+	defer close()
+
+	conffiles := readControlMember(t, debFile, "conffiles")
+
+	want := "/etc/hello/default.env\n"
+	if conffiles != want {
+		t.Errorf("wrong conffiles: want %q, got %q", want, conffiles)
+	}
+}
+
+// readControlMember returns the contents of a file in the control archive
+// of a deb package, or an empty string if that file does not exist.
+func readControlMember(t *testing.T, debFile *deb.Deb, name string) string {
+	t.Helper()
+
+	for _, member := range debFile.ArContent {
+		if !strings.HasPrefix(member.Name, "control.") {
+			continue
+		}
+
+		// deb.LoadFile already read this member to parse the control file
+		if _, err := member.Data.Seek(0, io.SeekStart); err != nil {
+			t.Fatalf("failed to rewind control archive: %v", err)
+		}
+
+		archive, closer, err := member.Tarfile()
+		if err != nil {
+			t.Fatalf("failed to open control archive: %v", err)
+		}
+		defer closer.Close()
+
+		for {
+			hdr, err := archive.Next()
+			if errors.Is(err, io.EOF) {
+				return ""
+			}
+			if err != nil {
+				t.Fatalf("failed to read control archive: %v", err)
+			}
+
+			if filepath.Clean(hdr.Name) != name {
+				continue
+			}
+
+			data, err := io.ReadAll(archive)
+			if err != nil {
+				t.Fatalf("failed to read %s: %v", name, err)
+			}
+
+			return string(data)
+		}
+	}
+
+	t.Fatal("deb file has no control archive")
+	return ""
 }
 
 func TestBuildError(t *testing.T) {

@@ -1,6 +1,7 @@
 package mkportable
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -57,5 +58,27 @@ func TestAllMethods(t *testing.T) {
 				t.Error(fname, "is zero bytes long")
 			}
 		})
+	}
+}
+
+func TestConfextToPropagatesCallbackError(t *testing.T) {
+	expected := errors.New("callback failed")
+	_, err := ConfextTo(pkgmeta.Package{Name: "broken", Version: "1.0.0", Goarch: "amd64", Build: func(pkgmeta.BuildInput) { panic(expected) }}, t.TempDir())
+	if !errors.Is(err, expected) {
+		t.Fatalf("got %v, want callback error", err)
+	}
+}
+
+func TestConfextToRejectsReleasePathFailure(t *testing.T) {
+	_, err := ConfextTo(pkgmeta.Package{Name: "broken", Version: "1.0.0", Goarch: "amd64", Build: func(bi pkgmeta.BuildInput) {
+		if err := os.MkdirAll(filepath.Join(bi.Output, "etc"), 0755); err != nil {
+			panic(err)
+		}
+		if err := os.WriteFile(filepath.Join(bi.Output, "etc", "extension-release.d"), []byte("not a directory"), 0644); err != nil {
+			panic(err)
+		}
+	}}, t.TempDir())
+	if err == nil {
+		t.Fatal("accepted confext without release file")
 	}
 }

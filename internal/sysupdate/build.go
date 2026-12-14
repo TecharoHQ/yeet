@@ -123,6 +123,14 @@ func Build(ctx context.Context, o BuildOptions) (Release, error) {
 		if err := os.WriteFile(keyPath, publicKey, 0644); err != nil {
 			panic(err)
 		}
+		timerDir := filepath.Join(bi.Output, "etc", "systemd", "system", "timers.target.wants")
+		if err := os.MkdirAll(timerDir, 0755); err != nil {
+			panic(err)
+		}
+		// The host supplies this template; the link is dangling in the build tree.
+		if err := os.Symlink("/usr/lib/systemd/system/yeet-sysupdate@.timer", filepath.Join(timerDir, "yeet-sysupdate@"+o.Component+".timer")); err != nil {
+			panic(err)
+		}
 	}}, filepath.Join(stage, "confext"))
 	if err != nil {
 		return Release{}, fmt.Errorf("build bootstrap confext: %w", err)

@@ -142,6 +142,9 @@ All input fields are required:
 | `outputDir`          | Local root for the channel and bootstrap outputs.                      |
 | `signingFingerprint` | Full fingerprint of the signing key or signing subkey in GnuPG.        |
 
+Component names must match `[A-Za-z0-9][A-Za-z0-9.-]*`. The complete
+`yeet-sysupdate@<component>.service` name must not exceed 255 bytes.
+
 The result contains `channelDir`, `confextPath`, `component`, `goarch`, and `baseURL`.
 The example produces this layout:
 
@@ -161,6 +164,24 @@ The bootstrap includes the transfer configuration and a binary public keyring at
 key file argument or private-key export is needed. Use this keyring with
 `SYSTEMD_OPENPGP_KEYRING` when running sysupdate. Deliver the bootstrap through a
 trusted process; its bundled key does not authenticate the bootstrap itself.
+
+Installing the trusted bootstrap opts the host into hourly staging. Each
+bootstrap includes this absolute symlink, with the literal component name:
+
+```text
+/etc/systemd/system/timers.target.wants/yeet-sysupdate@<component>.timer -> /usr/lib/systemd/system/yeet-sysupdate@.timer
+```
+
+The host must supply `yeet-sysupdate@.timer` and `yeet-sysupdate@.service`.
+Hydaelyn applies the links after confext activation through
+`hydaelyn-yeet-timers.service`. Provisioning selects bootstrap images to install,
+without a separate fleet list. The bootstrap contains no unit templates or
+service enablement links. This applies to every sysupdate payload type and does
+not change generic `confext.build` images.
+
+Existing bootstraps need rebuilding and trusted redistribution. Publishing a new
+payload alone cannot change an installed bootstrap. Retire old fleet-owned timer
+links when migrating. See the [migration procedure](sysupdate.md#migrate-existing-bootstraps).
 
 Yeet retains canonical images already in the local channel directory. It signs a
 sorted SHA-256 manifest that includes those images. A different image with the

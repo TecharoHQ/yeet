@@ -320,3 +320,132 @@ func TestBuildRejectsPendingPublication(t *testing.T) {
 		t.Fatalf("empty transaction directory must not block build: %v", err)
 	}
 }
+
+func TestComponentUnitNameLimit(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		component string
+		valid     bool
+	}{
+		{"literal punctuation", "edge-proxy.2", true},
+		{"uppercase", "Edge-Proxy.2", true},
+		{"255 byte unit", strings.Repeat("a", 255-len("yeet-sysupdate@.service")), true},
+		{"256 byte unit", strings.Repeat("a", 256-len("yeet-sysupdate@.service")), false},
+		{"non ASCII", "é", false},
+		{"leading hyphen", "-edge", false},
+		{"leading period", ".edge", false},
+		{"underscore", "edge_proxy", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			err := validateChannel(tt.component, "amd64", "https://example.org")
+			if (err == nil) != tt.valid {
+				t.Fatalf("valid=%v: %v", tt.valid, err)
+			}
+		})
+	}
+}
+
+func TestBuildRejectsComponentBeforeCreatingArtifacts(t *testing.T) {
+	for _, component := range []string{"", "../edge", "edge/proxy", "edge@proxy", "edge_proxy", "é", strings.Repeat("a", 256-len("yeet-sysupdate@.service"))} {
+		t.Run(component, func(t *testing.T) {
+			o := buildOptions(t, strings.Repeat("A", 40))
+			o.Component = component
+			if _, err := Build(t.Context(), o); err == nil || !strings.Contains(err.Error(), "component") {
+				t.Fatalf("expected component validation error, got %v", err)
+			}
+			if _, err := os.Lstat(o.OutputDir); !os.IsNotExist(err) {
+				t.Fatalf("validation created output artifacts: %v", err)
+			}
+		})
+	}
+}
+
+func TestBootstrapTimerLink(t *testing.T) {
+	if _, err := exec.LookPath("fsck.erofs"); err != nil {
+		t.Skip("fsck.erofs unavailable")
+	}
+	key := testSigningKey(t)
+	for _, payload := range []string{"portable", "sysext", "confext"} {
+		t.Run(payload, func(t *testing.T) {
+			o := buildOptions(t, key)
+			o.Component = "edge-proxy.2"
+			input := filepath.Join(filepath.Dir(o.Image), "edge-proxy.2_1.31.0_amd64_"+payload+".raw")
+			if err := os.Rename(o.Image, input); err != nil {
+				t.Fatal(err)
+			}
+			o.Image = input
+			r, err := Build(t.Context(), o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			before, err := os.ReadFile(r.ConfextPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			extracted := filepath.Join(t.TempDir(), "bootstrap")
+			if out, err := exec.Command("fsck.erofs", "--extract="+extracted, r.ConfextPath).CombinedOutput(); err != nil {
+				t.Fatalf("extract bootstrap: %s: %v", out, err)
+			}
+			const link = "etc/systemd/system/timers.target.wants/yeet-sysupdate@edge-proxy.2.timer"
+			linkPath := filepath.Join(extracted, filepath.FromSlash(link))
+			info, err := os.Lstat(linkPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.Mode()&os.ModeSymlink == 0 {
+				t.Fatalf("timer is not a symlink: %v", info.Mode())
+			}
+			target, err := os.Readlink(linkPath)
+			if err != nil || target != "/usr/lib/systemd/system/yeet-sysupdate@.timer" {
+				t.Fatalf("timer target %q: %v", target, err)
+			}
+			// Enumerate the entire artifact: exactly one timer link, the existing
+			// metadata, transfer and key; no service link or bundled template.
+			want := map[string]bool{
+				link: false,
+				"etc/extension-release.d/extension-release.edge-proxy.2-updates": false,
+				"etc/sysupdate.edge-proxy.2.d/10-image.transfer":                 false,
+				"etc/yeet/keys/edge-proxy.2.gpg":                                 false,
+			}
+			if err := filepath.WalkDir(extracted, func(path string, entry fs.DirEntry, err error) error {
+				if err != nil {
+					return err
+				}
+				if entry.IsDir() {
+					return nil
+				}
+				rel, err := filepath.Rel(extracted, path)
+				if err != nil {
+					return err
+				}
+				rel = filepath.ToSlash(rel)
+				if _, ok := want[rel]; !ok {
+					t.Errorf("unexpected bootstrap entry: %s", rel)
+				} else {
+					want[rel] = true
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			for path, found := range want {
+				if !found {
+					t.Errorf("missing bootstrap entry: %s", path)
+				}
+			}
+			// A fresh output directory must produce the same bootstrap bytes.
+			o.OutputDir = filepath.Join(t.TempDir(), "rebuilt")
+			r, err = Build(t.Context(), o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			after, err := os.ReadFile(r.ConfextPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(before, after) {
+				t.Fatal("bootstrap is not reproducible")
+			}
+		})
+	}
+}

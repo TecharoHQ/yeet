@@ -8,8 +8,14 @@ instance downloads and verifies one Yeet sysupdate component. Use the names
 name that could collide with other update mechanisms.
 
 Ship the templates in Hydaelyn. Keep component configuration and public keys in
-Yeet's bootstrap confexts. Fleet provisioning selects which timer instances to
-enable. Do not enable every discovered component automatically.
+Yeet's bootstrap confexts. Installing a trusted bootstrap opts the host into
+hourly staging. Provisioning selects which bootstrap images to install. There is
+no separate fleet list of timer instances. A transfer without a timer link stays
+unscheduled.
+
+The [bootstrap timer plan](yeet-bootstrap-timers.md) supersedes the previous
+fleet selection instructions. Hydaelyn PR #4 supplies the templates and applies
+the links after confext activation.
 
 This handoff specifies the implementation; the units are not installed by Yeet.
 The Hydaelyn checkout was not available during preparation. Locate its image
@@ -19,7 +25,7 @@ packaging, persistent configuration, and systemd test conventions before editing
 
 The implementation is in [Yeet PR #105](https://github.com/TecharoHQ/yeet/pull/105).
 Commit `a78d7a9` adds the public key to the bootstrap. See the
-[operator guide](sysupdate.md) and [API reference](api.md#sysupdate).
+[operator guide](../sysupdate.md) and [API reference](../api.md#sysupdate).
 
 For component `ingressd`, trusted provisioning installs:
 
@@ -33,7 +39,12 @@ After `systemd-confext refresh`, the image exposes:
 /etc/extension-release.d/extension-release.ingressd-updates
 /etc/sysupdate.ingressd.d/10-image.transfer
 /etc/yeet/keys/ingressd.gpg
+/etc/systemd/system/timers.target.wants/yeet-sysupdate@ingressd.timer -> /usr/lib/systemd/system/yeet-sysupdate@.timer
 ```
+
+The timer link targets the uninstantiated host template. Yeet preserves its
+literal absolute target even though it is dangling in the isolated build tree.
+The bootstrap contains exactly one timer link, no service link, and no templates.
 
 The keyring is a binary OpenPGP public certificate. It includes the signing
 subkey when applicable and contains no private key material. Nodes need no
@@ -99,6 +110,7 @@ WantedBy=timers.target
 Use the literal component name as `%i`, for example `ingressd`. Yeet accepts
 ASCII component names matching `[A-Za-z0-9][A-Za-z0-9.-]*`. Do not use `%I`, which
 unescapes the instance string and can change a hyphen into a path separator.
+The complete `yeet-sysupdate@<component>.service` name must not exceed 255 bytes.
 
 The service runs as root and creates `/var/lib/yeet/<component>` through
 `StateDirectory`. It must run after confext activation. Keep the assertions:
@@ -125,34 +137,35 @@ Confirm the executable path in `ExecStart` against the built image. Verify that
 its systemd version honors `SYSTEMD_OPENPGP_KEYRING`; do not substitute a global
 keyring or disable verification to accommodate an older version.
 
-Configure only the fleet-selected instances. For a node provisioned before its
-first confext merge, the equivalent operations are:
+Authenticate each bootstrap independently before installation. With the host
+templates and `hydaelyn-yeet-timers.service` installed, run:
 
 ```sh
-# The template units are already installed by the Hydaelyn image.
-# The bootstrap came through trusted provisioning.
 doas install -D -m 0644 ingressd-updates.raw /var/lib/confexts/ingressd-updates.raw
-doas systemctl daemon-reload
-doas systemctl enable yeet-sysupdate@ingressd.timer
-
 doas systemd-confext refresh
-doas systemctl daemon-reload
-doas systemctl start yeet-sysupdate@ingressd.timer
+doas systemctl start hydaelyn-yeet-timers.service
+systemctl is-enabled yeet-sysupdate@ingressd.timer
+systemctl is-active yeet-sysupdate@ingressd.timer
 
 # Optional immediate download, without waiting for the timer.
 doas systemctl start yeet-sysupdate@ingressd.service
 ```
 
-Persist timer enablement through Hydaelyn's existing provisioning mechanism.
-Confext merges make `/etc` read-only by default. Do not assume that
-`systemctl enable` can write there after a merge. On an already merged node,
-use the established persistent configuration workflow. Do not unmerge all
-confexts as an automatic installation step. Runtime-only enablement is not a
-substitute for persistence across reboot.
+The helper applies the bootstrap timer links after confext activation and at
+boot. After bootstrap removal, refresh confexts and run the helper again. It must
+stop timers whose bootstrap links disappeared and preserve timers with links.
 
-At boot, the enabled instance must wait for confext activation and then use its
-component's transfer and public key. Keep Hydaelyn's existing OS-update units
-unchanged. Do not repurpose the host-wide sysupdate timer for these components.
+Existing bootstraps need rebuilding and trusted redistribution to add the link.
+Publishing a new payload alone cannot change an installed bootstrap. Retire old
+fleet-owned timer links through the persistent configuration workflow.
+
+Confext merges make `/etc` read-only by default. Do not run `systemctl enable`
+against that merged tree. Do not unmerge all confexts as an automatic installation
+step. The bootstrap link supplies persistent timer selection across reboot.
+
+At boot, each timer must wait for confext activation and use its component's
+transfer and public key. Keep Hydaelyn's existing OS-update units unchanged.
+Do not repurpose the host-wide sysupdate timer for these components.
 
 The keyring environment variable overrides the default import keyrings for this
 invocation. Do not merge component keys into the global import keyring. Trusted
@@ -215,7 +228,12 @@ Test these scenarios:
    after downtime. Confirm that an active instance is not started twice.
 10. **Retention:** stage at least three versions. Confirm that staging cleanup
     follows the transfer policy and does not remove separately deployed images.
-11. **Scope:** confirm that no portable attachment, payload extension refresh,
+11. **Bootstrap selection:** install a second trusted bootstrap, then move the
+    first out of confext discovery. Refresh confexts and start the timer helper.
+    Verify that only the second timer remains active.
+12. **Unscheduled transfer:** install a transfer without a timer link. Verify that
+    the helper does not schedule it.
+13. **Scope:** confirm that no portable attachment, payload extension refresh,
     service restart, or reboot occurs after an update.
 
 Do not claim these node checks passed based only on unit syntax checks. Report
@@ -224,10 +242,10 @@ unavailable node, HTTPS, or signature-verification tests as pending.
 ## Delivery
 
 Implement this in the Hydaelyn repository, following its `AGENTS.md`. Include the
-unit templates, persistent provisioning integration for explicitly selected
-components, tests, and operator instructions. Open a Hydaelyn PR describing the
-staging-only behavior and the validation that actually ran. No Yeet code changes
-or channel API changes are needed for this handoff.
+unit templates, integration for bootstrap timer links after confext activation,
+tests, and operator instructions. Open a Hydaelyn PR describing the
+staging-only behavior and the validation that actually ran. Yeet must emit the bootstrap timer link as specified in the
+[bootstrap timer plan](yeet-bootstrap-timers.md). The channel API stays unchanged.
 
 ## References
 

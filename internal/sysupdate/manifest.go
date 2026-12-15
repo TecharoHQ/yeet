@@ -24,6 +24,9 @@ func validateChannel(component, arch, baseURL string) error {
 	if !componentField.MatchString(component) {
 		return fmt.Errorf("invalid component %q", component)
 	}
+	if len("yeet-sysupdate@"+component+".service") > 255 {
+		return fmt.Errorf("component %q produces a systemd service name longer than 255 bytes", component)
+	}
 	if !architectureField.MatchString(arch) {
 		return fmt.Errorf("invalid architecture %q", arch)
 	}

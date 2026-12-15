@@ -2,7 +2,8 @@
 
 A sysupdate channel contains immutable images and a signed SHA-256 manifest. A
 small bootstrap confext installs the transfer instructions and signing public key
-on each node. Later releases only need a channel publication.
+on each node. Installing a trusted bootstrap opts the host into hourly staging.
+Later payload releases only need a channel publication.
 
 Yeet supports images from `portable.build`, `sysext.build`, and `confext.build`.
 Use a different component for each payload. The bootstrap confext is separate
@@ -129,8 +130,26 @@ The bootstrap image contains these files:
 etc/
   extension-release.d/extension-release.ingressd-updates
   sysupdate.ingressd.d/10-image.transfer
+  systemd/system/timers.target.wants/yeet-sysupdate@ingressd.timer
   yeet/keys/ingressd.gpg
 ```
+
+The timer entry is an absolute symlink:
+
+```text
+/etc/systemd/system/timers.target.wants/yeet-sysupdate@ingressd.timer -> /usr/lib/systemd/system/yeet-sysupdate@.timer
+```
+
+The host supplies `yeet-sysupdate@.timer` and `yeet-sysupdate@.service` under
+`/usr/lib/systemd/system`. The bootstrap contains exactly one timer link, no
+service link, and no unit templates. The link remains dangling in the isolated
+build tree. Yeet does not resolve it or run `systemctl` during the build.
+
+The link uses the literal component name, including hyphens and periods.
+Component names must match `[A-Za-z0-9][A-Za-z0-9.-]*`. The complete
+`yeet-sysupdate@<component>.service` name must not exceed 255 bytes.
+This bootstrap behavior applies to all payload types. Generic `confext.build`
+images do not gain timer links.
 
 Yeet exports the public certificate for `signingFingerprint` from GnuPG into
 `/etc/yeet/keys/ingressd.gpg`. The binary keyring includes the primary certificate
@@ -173,12 +192,21 @@ The trusted bootstrap provisions both the update source and its public key.
 The included key authenticates subsequent channel releases, not the bootstrap
 itself. Downloading the bootstrap from that source alone does not establish trust.
 
+The host must supply the timer and service templates before installation.
+Hydaelyn also supplies `hydaelyn-yeet-timers.service` to apply the links after
+confext activation and at boot. Provisioning selects which trusted bootstraps
+to install. There is no separate fleet list of timer instances. A transfer
+without a timer link stays unscheduled.
+
 1. Obtain the trusted `ingressd-updates.raw` file.
 2. Install the bootstrap:
 
    ```sh
    doas install -D -m 0644 ingressd-updates.raw /var/lib/confexts/ingressd-updates.raw
    doas systemd-confext refresh
+   doas systemctl start hydaelyn-yeet-timers.service
+   systemctl is-enabled yeet-sysupdate@ingressd.timer
+   systemctl is-active yeet-sysupdate@ingressd.timer
    cat /etc/sysupdate.ingressd.d/10-image.transfer
    doas install -d /var/lib/yeet/ingressd
    ```
@@ -189,8 +217,7 @@ itself. Downloading the bootstrap from that source alone does not establish trus
    ```sh
    doas env SYSTEMD_OPENPGP_KEYRING=/etc/yeet/keys/ingressd.gpg \
        /usr/lib/systemd/systemd-sysupdate --component=ingressd list
-   doas env SYSTEMD_OPENPGP_KEYRING=/etc/yeet/keys/ingressd.gpg \
-       /usr/lib/systemd/systemd-sysupdate --component=ingressd update
+   doas systemctl start yeet-sysupdate@ingressd.service
    readlink -e /var/lib/yeet/ingressd/current
    ```
 
@@ -198,6 +225,17 @@ These commands require a systemd version that supports named components and
 `SYSTEMD_OPENPGP_KEYRING`. Run the supplied commands during node acceptance to
 verify compatibility with the installed systemd version. The component-specific keyring overrides the default import keyrings.
 See the [systemd environment documentation](https://systemd.io/ENVIRONMENT/).
+
+## Migrate existing bootstraps
+
+Rebuild existing bootstraps to add the timer link. Authenticate and redistribute
+them through the trusted provisioning process. Publishing a new payload alone
+cannot change a bootstrap already installed on a node.
+
+Retire old fleet-owned timer links through the persistent configuration workflow.
+The bootstrap now owns timer selection. After bootstrap installation or removal,
+refresh confexts and start `hydaelyn-yeet-timers.service` to apply the current links.
+Do not run `systemctl enable` against the merged, read-only `/etc` tree.
 
 ## Activate the payload
 
@@ -302,6 +340,24 @@ network tests do not replace these checks.
 6. Verify that no extra package directory contains the transfer file.
 7. Verify the channel signature using only the bundled public key.
 8. Verify that the bundled key contains no secret key material.
+
+### Bootstrap timer integration
+
+These live-node checks remain separate from automated artifact tests.
+Use a disposable Hydaelyn node with the templates and timer helper installed.
+Record the host revision and systemd version with the results.
+
+1. Authenticate the bootstrap independently before installation.
+2. Install it through the procedure in this guide.
+3. Verify that `yeet-sysupdate@ingressd.timer` is enabled and active.
+4. Start `yeet-sysupdate@ingressd.service` against a signed HTTPS test channel.
+5. Verify the staged image digest and `/var/lib/yeet/ingressd/current` target.
+6. Reboot and verify that the timer returns.
+7. Install a second trusted bootstrap, then move the first out of confext discovery.
+8. Refresh confexts and start `hydaelyn-yeet-timers.service` again.
+9. Verify that only the second timer remains active.
+10. Verify that a transfer without a timer link stays unscheduled.
+11. Verify that staging causes no workload activation or reboot.
 
 ### Tigris publication and retries
 

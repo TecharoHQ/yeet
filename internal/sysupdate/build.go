@@ -18,6 +18,7 @@ type BuildOptions struct {
 	Version            string `json:"version"`
 	Goarch             string `json:"goarch"`
 	Image              string `json:"image"`
+	Type               string `json:"type,omitempty"`
 	BaseURL            string `json:"baseURL"`
 	OutputDir          string `json:"outputDir"`
 	SigningFingerprint string `json:"signingFingerprint"`
@@ -33,6 +34,9 @@ type Release struct {
 
 // Build creates a signed channel without publishing or activating the image.
 func Build(ctx context.Context, o BuildOptions) (Release, error) {
+	if o.Type != "" && o.Type != "sysext" {
+		return Release{}, fmt.Errorf("unsupported sysupdate type %q: omit type for staging only or use %q", o.Type, "sysext")
+	}
 	if err := validateChannel(o.Component, o.Goarch, o.BaseURL); err != nil {
 		return Release{}, err
 	}
@@ -130,6 +134,31 @@ func Build(ctx context.Context, o BuildOptions) (Release, error) {
 		// The host supplies this template; the link is dangling in the build tree.
 		if err := os.Symlink("/usr/lib/systemd/system/yeet-sysupdate@.timer", filepath.Join(timerDir, "yeet-sysupdate@"+o.Component+".timer")); err != nil {
 			panic(err)
+		}
+		initialUpdatePath := filepath.Join(bi.Output, "etc", "systemd", "system", "yeet-sysupdate@"+o.Component+".timer.d", "initial-update.conf")
+		if err := os.MkdirAll(filepath.Dir(initialUpdatePath), 0755); err != nil {
+			panic(err)
+		}
+		if err := os.WriteFile(initialUpdatePath, []byte("[Timer]\nOnActiveSec=1s\nRandomizedDelaySec=0\n"), 0644); err != nil {
+			panic(err)
+		}
+		if o.Type == "sysext" {
+			activationPath := filepath.Join(bi.Output, "etc", "systemd", "system", "yeet-sysupdate@"+o.Component+".service.d", "activation.conf")
+			if err := os.MkdirAll(filepath.Dir(activationPath), 0755); err != nil {
+				panic(err)
+			}
+			// Do not ignore helper failures: activation is part of the update job.
+			if err := os.WriteFile(activationPath, []byte("[Service]\nExecStartPost=/usr/lib/yeet/activate-sysext %i\n"), 0644); err != nil {
+				panic(err)
+			}
+			servicePath := filepath.Join(bi.Output, "etc", "systemd", "system", "systemd-sysext.service.d", "99-"+o.Component+".conf")
+			if err := os.MkdirAll(filepath.Dir(servicePath), 0755); err != nil {
+				panic(err)
+			}
+			serviceStart := fmt.Sprintf("[Service]\nExecStartPost=/usr/bin/systemctl --no-block start %s.service\n", o.Component)
+			if err := os.WriteFile(servicePath, []byte(serviceStart), 0644); err != nil {
+				panic(err)
+			}
 		}
 	}}, filepath.Join(stage, "confext"))
 	if err != nil {

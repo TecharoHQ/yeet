@@ -2,6 +2,7 @@ package mkportable
 
 import (
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -247,7 +248,7 @@ func buildTo(p pkgmeta.Package, method, dest string) (foutpath string, err error
 	}
 
 	b := erofs.NewBuilder(fout, opts...)
-	dirFS := os.DirFS(dir)
+	dirFS := imageSourceFS{os.DirFS(dir).(fs.ReadLinkFS)}
 
 	if err := b.AddFromFS(dirFS); err != nil {
 		return "", err
@@ -260,4 +261,14 @@ func buildTo(p pkgmeta.Package, method, dest string) (foutpath string, err error
 	slog.Info("built package", "name", p.Name, "arch", p.Goarch, "version", p.Version, "path", fout.Name())
 
 	return fout.Name(), err
+}
+
+// imageSourceFS preserves Linux symlink targets when building on Windows.
+type imageSourceFS struct {
+	fs.ReadLinkFS
+}
+
+func (f imageSourceFS) ReadLink(name string) (string, error) {
+	target, err := f.ReadLinkFS.ReadLink(name)
+	return filepath.ToSlash(target), err
 }

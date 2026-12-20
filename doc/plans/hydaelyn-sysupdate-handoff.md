@@ -1,5 +1,11 @@
 # Handoff: generic Yeet update units for Hydaelyn
 
+This document records the original staging-only handoff. For the current
+integration, see [Hydaelyn's contract](https://github.com/Xe/hydaelyn/blob/main/docs/fleet/yeet.md)
+and [automatic sysext activation](../sysupdate.md#automatic-sysext-activation).
+The optional `type: "sysext"` now adds an instance-specific activation drop-in.
+The generic service template remains responsible for staging.
+
 ## Task
 
 Implement a reusable systemd service and timer in the Hydaelyn image. Each enabled

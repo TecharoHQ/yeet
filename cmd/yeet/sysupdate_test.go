@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/TecharoHQ/yeet/internal/sysupdate"
@@ -17,6 +18,17 @@ func TestSysupdateBinding(t *testing.T) {
 	}
 	if _, err := vm.RunString(`sysupdate.build({component: "../escape"})`); err == nil {
 		t.Fatal("expected JavaScript build error")
+	}
+	if _, err := vm.RunString(`sysupdate.build({type: "portable"})`); err == nil || !strings.Contains(err.Error(), `unsupported sysupdate type "portable"`) {
+		t.Fatalf("expected JavaScript type validation error, got %v", err)
+	}
+	var build sysupdate.BuildOptions
+	vm.Set("inspectBuild", func(o sysupdate.BuildOptions) { build = o })
+	if _, err := vm.RunString(`inspectBuild({component: "ingressd", type: "sysext"})`); err != nil {
+		t.Fatal(err)
+	}
+	if build.Component != "ingressd" || build.Type != "sysext" {
+		t.Fatalf("build mapping: %+v", build)
 	}
 	var received sysupdate.PublishOptions
 	vm.Set("inspectPublish", func(o sysupdate.PublishOptions) { received = o })

@@ -131,6 +131,7 @@ etc/
   extension-release.d/extension-release.ingressd-updates
   sysupdate.ingressd.d/10-image.transfer
   systemd/system/timers.target.wants/yeet-sysupdate@ingressd.timer
+  systemd/system/yeet-sysupdate@ingressd.timer.d/initial-update.conf
   yeet/keys/ingressd.gpg
 ```
 
@@ -150,6 +151,20 @@ Component names must match `[A-Za-z0-9][A-Za-z0-9.-]*`. The complete
 `yeet-sysupdate@<component>.service` name must not exceed 255 bytes.
 This bootstrap behavior applies to all payload types. Generic `confext.build`
 images do not gain timer links.
+
+Every bootstrap also includes an instance-specific `initial-update.conf`:
+
+```ini
+[Timer]
+OnActiveSec=1s
+RandomizedDelaySec=0
+```
+
+This schedules an update one second after each timer activation, including at
+boot. The template's hourly schedule remains in effect. Randomized delay is
+disabled for both the initial update and subsequent hourly updates. Systemd's
+timer accuracy setting still applies. Without `type`, these updates only stage
+the payload. With `type: "sysext"`, the activation helper runs after the update.
 
 Yeet exports the public certificate for `signingFingerprint` from GnuPG into
 `/etc/yeet/keys/ingressd.gpg`. The binary keyring includes the primary certificate
@@ -239,8 +254,9 @@ Do not run `systemctl enable` against the merged, read-only `/etc` tree.
 
 ## Activate the payload
 
-A successful sysupdate invocation only stages the image. The operator controls
-activation and service restarts.
+Without `type`, a successful update only stages the image. The operator controls
+activation and service restarts. Direct `systemd-sysupdate` commands always only
+stage images. Automatic activation requires the Hydaelyn update service.
 
 | Payload          | Activation after download                                                                                                |
 | :--------------- | :----------------------------------------------------------------------------------------------------------------------- |
@@ -250,6 +266,74 @@ activation and service restarts.
 
 Use the same component and keyring for future downloads. A change to the URL,
 transfer policy, or signer requires a trusted configuration update.
+
+### Automatic sysext activation
+
+For sysext payloads, set `type: "sysext"` in `sysupdate.build()`:
+
+```js
+const release = sysupdate.build({
+  component: "ingressd",
+  version: git.tag(),
+  goarch,
+  image: fname,
+  type: "sysext",
+  baseURL: "https://files.xeiaso.net/pkg/sysupdate/stable",
+  outputDir: "var/sysupdate/",
+  signingFingerprint,
+});
+```
+
+This option requires a Hydaelyn release that contains
+`/usr/lib/yeet/activate-sysext`. The helper owns atomic installation, merge
+verification, rollback, and skipping unchanged images. Yeet generates the
+configuration and does not implement activation or restart application services.
+The component key remains separate from the global signing keyring.
+
+For this example, the bootstrap adds
+`/etc/systemd/system/yeet-sysupdate@ingressd.service.d/activation.conf`:
+
+```ini
+[Service]
+ExecStartPost=/usr/lib/yeet/activate-sysext %i
+```
+
+The drop-in applies only to this service instance. Systemd runs the helper after
+a successful update. The command has no failure-ignoring prefix, so a missing
+helper or activation failure fails the update service.
+
+The bootstrap also adds
+`/etc/systemd/system/systemd-sysext.service.d/99-ingressd.conf`:
+
+```ini
+[Service]
+ExecStartPost=/usr/bin/systemctl --no-block start ingressd.service
+```
+
+Both the drop-in filename and the service name use `component`. After
+`systemd-sysext.service` starts successfully, this command queues a start of the
+component service without waiting for it. It does not restart an already active
+service. A later failure of the component service does not fail the update job.
+This hook applies whenever `systemd-sysext.service` starts, including at boot.
+
+The transfer, component key, timer enablement symlink, staging directory, `CurrentSymlink`, and
+`InstancesMax=2` retention policy remain unchanged. Omitting `type` or setting it
+to an empty string generates neither drop-in. Other values cause an error.
+
+Deliver the rebuilt bootstrap through trusted provisioning. After installation,
+refresh the confext and reload the timers through Hydaelyn's integration service:
+
+```sh
+doas systemd-confext refresh
+doas systemctl start hydaelyn-yeet-timers.service
+doas systemctl start yeet-sysupdate@ingressd.service
+doas journalctl -u yeet-sysupdate@ingressd.service
+```
+
+See Hydaelyn's [Yeet integration contract](https://github.com/Xe/hydaelyn/blob/main/docs/fleet/yeet.md)
+for bootstrap delivery and timer management. On a disposable Hydaelyn node,
+verify successful activation, unchanged-image skipping, and failed-service status
+after an activation failure. Bootstrap-content tests do not replace these node checks.
 
 ## Recover an interrupted publication
 

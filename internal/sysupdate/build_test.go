@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -157,6 +158,102 @@ func TestValidation(t *testing.T) {
 	}
 	if err := validateChannel("ingressd", "amd64", "https://example.org/stable%20releases"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestBuildBootstrapActivation(t *testing.T) {
+	key := testSigningKey(t)
+	publicKey, err := exportPublicKey(t.Context(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := buildOptions(t, key)
+	for _, tt := range []struct {
+		name      string
+		component string
+		imageType string
+	}{
+		{name: "sysext", component: "ingressd", imageType: "sysext"},
+		{name: "rebuild without type removes activation", component: "ingressd"},
+		{name: "another instance", component: "other-component", imageType: "sysext"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			o.Component = tt.component
+			o.Type = tt.imageType
+			r, err := Build(t.Context(), o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f, err := os.Open(r.ConfextPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			imageFS, err := erofs.Open(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			activationPath := "etc/systemd/system/yeet-sysupdate@" + o.Component + ".service.d/activation.conf"
+			activation, err := fs.ReadFile(imageFS, activationPath)
+			if o.Type == "" {
+				if !errors.Is(err, fs.ErrNotExist) {
+					t.Fatalf("staging-only bootstrap has activation: %q, %v", activation, err)
+				}
+			} else if err != nil || string(activation) != "[Service]\nExecStartPost=/usr/lib/yeet/activate-sysext %i\n" {
+				t.Fatalf("activation must propagate helper failures: %q, %v", activation, err)
+			}
+			servicePath := "etc/systemd/system/systemd-sysext.service.d/99-" + o.Component + ".conf"
+			serviceStart, err := fs.ReadFile(imageFS, servicePath)
+			wantServiceStart := "[Service]\nExecStartPost=/usr/bin/systemctl --no-block start " + o.Component + ".service\n"
+			if o.Type == "" {
+				if !errors.Is(err, fs.ErrNotExist) {
+					t.Fatalf("staging-only bootstrap has service start: %q, %v", serviceStart, err)
+				}
+			} else if err != nil || string(serviceStart) != wantServiceStart {
+				t.Fatalf("component service start: got %q, want %q, error %v", serviceStart, wantServiceStart, err)
+			}
+			transferData, err := fs.ReadFile(imageFS, "etc/sysupdate."+o.Component+".d/10-image.transfer")
+			wantTransfer := fmt.Sprintf("[Transfer]\nVerify=yes\n\n[Source]\nType=url-file\nPath=https://updates.example.org/stable/%[1]s/amd64\nMatchPattern=%[1]s_@v_amd64.raw\n\n[Target]\nType=regular-file\nPath=/var/lib/yeet/%[1]s\nMatchPattern=%[1]s_@v_amd64.raw\nCurrentSymlink=/var/lib/yeet/%[1]s/current\nInstancesMax=2\nMode=0644\n", o.Component)
+			if err != nil || string(transferData) != wantTransfer {
+				t.Fatalf("transfer changed: %q, %v", transferData, err)
+			}
+			bundledKey, err := fs.ReadFile(imageFS, "etc/yeet/keys/"+o.Component+".gpg")
+			if err != nil || !bytes.Equal(bundledKey, publicKey) {
+				t.Fatalf("component signing key changed: %v", err)
+			}
+			timerPath := "etc/systemd/system/timers.target.wants/yeet-sysupdate@" + o.Component + ".timer"
+			target, err := imageFS.ReadLink(timerPath)
+			if err != nil || target != "/usr/lib/systemd/system/yeet-sysupdate@.timer" {
+				t.Fatalf("timer enablement link: %q, %v", target, err)
+			}
+			initialUpdatePath := "etc/systemd/system/yeet-sysupdate@" + o.Component + ".timer.d/initial-update.conf"
+			initialUpdate, err := fs.ReadFile(imageFS, initialUpdatePath)
+			if err != nil || string(initialUpdate) != "[Timer]\nOnActiveSec=1s\nRandomizedDelaySec=0\n" {
+				t.Fatalf("initial update timer drop-in: %q, %v", initialUpdate, err)
+			}
+			if _, err := fs.Stat(imageFS, "etc/systemd/system/yeet-sysupdate@.timer.d"); !errors.Is(err, fs.ErrNotExist) {
+				t.Fatalf("unexpected global timer drop-in: %v", err)
+			}
+			if _, err := fs.Stat(imageFS, "etc/systemd/system/yeet-sysupdate@.service.d"); !errors.Is(err, fs.ErrNotExist) {
+				t.Fatalf("unexpected global service drop-in: %v", err)
+			}
+		})
+	}
+}
+
+func TestBuildRejectsUnsupportedType(t *testing.T) {
+	for _, imageType := range []string{"portable", "confext", "SYSEXT", "unknown"} {
+		t.Run(imageType, func(t *testing.T) {
+			o := buildOptions(t, strings.Repeat("A", 40))
+			o.Type = imageType
+			_, err := Build(t.Context(), o)
+			if err == nil || !strings.Contains(err.Error(), "unsupported sysupdate type "+fmt.Sprintf("%q", imageType)) || !strings.Contains(err.Error(), "sysext") {
+				t.Fatalf("expected clear unsupported type error, got %v", err)
+			}
+			if _, err := os.Stat(o.OutputDir); !errors.Is(err, fs.ErrNotExist) {
+				t.Fatalf("invalid type created output: %v", err)
+			}
+		})
 	}
 }
 
@@ -400,12 +497,13 @@ func TestBootstrapTimerLink(t *testing.T) {
 				t.Fatalf("timer target %q: %v", target, err)
 			}
 			// Enumerate the entire artifact: exactly one timer link, the existing
-			// metadata, transfer and key; no service link or bundled template.
+			// metadata, transfer, key and timer drop-in; no service link or template.
 			want := map[string]bool{
 				link: false,
-				"etc/extension-release.d/extension-release.edge-proxy.2-updates": false,
-				"etc/sysupdate.edge-proxy.2.d/10-image.transfer":                 false,
-				"etc/yeet/keys/edge-proxy.2.gpg":                                 false,
+				"etc/systemd/system/yeet-sysupdate@edge-proxy.2.timer.d/initial-update.conf": false,
+				"etc/extension-release.d/extension-release.edge-proxy.2-updates":             false,
+				"etc/sysupdate.edge-proxy.2.d/10-image.transfer":                             false,
+				"etc/yeet/keys/edge-proxy.2.gpg":                                             false,
 			}
 			if err := filepath.WalkDir(extracted, func(path string, entry fs.DirEntry, err error) error {
 				if err != nil {

@@ -9,6 +9,7 @@ import (
 	"github.com/TecharoHQ/yeet/internal/gpgtest"
 	"github.com/TecharoHQ/yeet/internal/pkgmeta"
 	"github.com/TecharoHQ/yeet/internal/yeettest"
+	"github.com/Xe/erofs"
 )
 
 func TestBuildError(t *testing.T) {
@@ -80,5 +81,42 @@ func TestConfextToRejectsReleasePathFailure(t *testing.T) {
 	}}, t.TempDir())
 	if err == nil {
 		t.Fatal("accepted confext without release file")
+	}
+}
+
+func TestConfextSymlinkTargets(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		target string
+	}{
+		{name: "absolute", target: "/usr/lib/systemd/system/yeet-sysupdate@.timer"},
+		{name: "relative", target: "../system/yeet-sysupdate@.timer"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			image, err := ConfextTo(pkgmeta.Package{Name: "links", Version: "1.0.0", Goarch: "amd64", Build: func(bi pkgmeta.BuildInput) {
+				if err := os.MkdirAll(filepath.Join(bi.Output, "etc"), 0755); err != nil {
+					panic(err)
+				}
+				if err := os.Symlink(tt.target, filepath.Join(bi.Output, "etc", "link")); err != nil {
+					panic(err)
+				}
+			}}, t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			f, err := os.Open(image)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			imageFS, err := erofs.Open(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			target, err := imageFS.ReadLink("etc/link")
+			if err != nil || target != tt.target {
+				t.Fatalf("symlink target = %q, want %q: %v", target, tt.target, err)
+			}
+		})
 	}
 }

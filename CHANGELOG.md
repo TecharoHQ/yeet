@@ -1,3 +1,15 @@
+# [0.14.0](https://github.com/TecharoHQ/yeet/compare/v0.13.0...v0.14.0) (2026-12-20)
+
+### Bug Fixes
+
+- **mkportable:** pad the final EROFS block ([#109](https://github.com/TecharoHQ/yeet/issues/109)) ([f8bc2d2](https://github.com/TecharoHQ/yeet/commit/f8bc2d28f22c07bd0e2c5bbec41f5d70032a79a3)), closes [#108](https://github.com/TecharoHQ/yeet/issues/108)
+- **sysupdate:** enable timers in component bootstraps ([#106](https://github.com/TecharoHQ/yeet/issues/106)) ([028ab41](https://github.com/TecharoHQ/yeet/commit/028ab41e1daeda50f184a4cec199b1b419d7e4c3))
+
+### Features
+
+- add signed update channels and preserve package configuration ([#105](https://github.com/TecharoHQ/yeet/issues/105)) ([6098bab](https://github.com/TecharoHQ/yeet/commit/6098bab02c22d3461e09975478bfeee9190b1350))
+- **sysupdate:** activate sysexts and schedule initial updates ([#107](https://github.com/TecharoHQ/yeet/issues/107)) ([beb56c0](https://github.com/TecharoHQ/yeet/commit/beb56c03fd2bd156b12d95fb375d2b8acd8ee86d))
+
 # [0.13.0](https://github.com/TecharoHQ/yeet/compare/v0.12.1...v0.13.0) (2026-10-09)
 
 ### Features

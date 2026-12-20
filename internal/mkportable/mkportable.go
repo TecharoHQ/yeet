@@ -235,12 +235,6 @@ func buildTo(p pkgmeta.Package, method, dest string) (foutpath string, err error
 	}
 	defer fout.Close()
 
-	// The EROFS checksum reads a complete first block, including for tiny
-	// confexts whose metadata and inline files occupy less than one block.
-	if err := fout.Truncate(1 << 12); err != nil {
-		return "", err
-	}
-
 	opts := []erofs.BuildOption{
 		erofs.WithBlockSize(12),
 		erofs.WithEpoch(internal.SourceEpoch()),

@@ -8,7 +8,7 @@ require (
 	github.com/Masterminds/semver/v3 v3.4.0
 	github.com/ProtonMail/gopenpgp/v3 v3.4.0
 	github.com/Songmu/gitconfig v0.2.2
-	github.com/Xe/erofs v0.6.1
+	github.com/Xe/erofs v0.8.0
 	github.com/aws/aws-sdk-go-v2 v1.49.1
 	github.com/aws/aws-sdk-go-v2/config v1.33.28
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.117.2

@@ -237,12 +237,14 @@ func buildTo(p pkgmeta.Package, method, dest string) (foutpath string, err error
 
 	// The EROFS checksum reads a complete first block, including for tiny
 	// confexts whose metadata and inline files occupy less than one block.
-	if err := fout.Truncate(1 << 12); err != nil {
+	const blockBits = 12
+	const blockSize = 1 << blockBits
+	if err := fout.Truncate(blockSize); err != nil {
 		return "", err
 	}
 
 	opts := []erofs.BuildOption{
-		erofs.WithBlockSize(12),
+		erofs.WithBlockSize(blockBits),
 		erofs.WithEpoch(internal.SourceEpoch()),
 		erofs.WithCompression(erofs.CompressionAutoLZ4),
 	}
@@ -256,6 +258,18 @@ func buildTo(p pkgmeta.Package, method, dest string) (foutpath string, err error
 
 	if err := b.Build(); err != nil {
 		return "", err
+	}
+
+	// The builder counts whole blocks in the superblock but can stop writing
+	// after the last inline file. Readers need the entire metadata block.
+	info, err := fout.Stat()
+	if err != nil {
+		return "", err
+	}
+	if rem := info.Size() % blockSize; rem != 0 {
+		if err := fout.Truncate(info.Size() + blockSize - rem); err != nil {
+			return "", err
+		}
 	}
 
 	slog.Info("built package", "name", p.Name, "arch", p.Goarch, "version", p.Version, "path", fout.Name())

@@ -2,6 +2,7 @@ package sysupdate
 
 import (
 	"bytes"
+	"encoding/binary"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -12,6 +13,56 @@ import (
 
 	"github.com/Xe/erofs"
 )
+
+func TestMultiBlockBootstrapSigningKey(t *testing.T) {
+	o := buildOptions(t, testSigningKey(t))
+	o.Type = "sysext"
+	// Push the inline signing key into the second metadata block.
+	o.BaseURL += "/" + strings.Repeat("a", 512)
+	want, err := exportPublicKey(t.Context(), o.SigningFingerprint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release, err := Build(t.Context(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(release.ConfextPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// EROFS stores blkszbits and blocks_lo in the superblock at byte 1024.
+	if len(raw) < 1024+40 {
+		t.Fatalf("short EROFS superblock in %d-byte image", len(raw))
+	}
+	sb := raw[1024:]
+	blockSize := int64(1) << sb[12]
+	blocks := binary.LittleEndian.Uint32(sb[36:])
+	size := int64(blocks) * blockSize
+	if int64(len(raw)) != size {
+		t.Errorf("bootstrap size = %d, superblock declares %d bytes", len(raw), size)
+	}
+	if blocks < 2 || int64(bytes.Index(raw, want)) < size-blockSize {
+		t.Fatalf("fixture must contain the inline signing key in the last of multiple blocks")
+	}
+
+	t.Run("extract", func(t *testing.T) {
+		if _, err := exec.LookPath("fsck.erofs"); err != nil {
+			t.Skip("fsck.erofs unavailable")
+		}
+		tree := filepath.Join(t.TempDir(), "tree")
+		if out, err := exec.Command("fsck.erofs", "--extract="+tree, release.ConfextPath).CombinedOutput(); err != nil {
+			t.Fatalf("extract bootstrap: %s: %v", out, err)
+		}
+		got, err := os.ReadFile(filepath.Join(tree, "etc", "yeet", "keys", "ingressd.gpg"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got, want) {
+			t.Error("extracted signing key differs from exported certificate")
+		}
+	})
+}
 
 func TestBootstrapContainsPublicSigningCertificate(t *testing.T) {
 	for _, useSubkey := range []bool{false, true} {

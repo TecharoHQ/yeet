@@ -2,6 +2,7 @@ package mkportable
 
 import (
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"github.com/TecharoHQ/yeet/internal"
 	"github.com/TecharoHQ/yeet/internal/mktarball"
 	"github.com/TecharoHQ/yeet/internal/pkgmeta"
+	"github.com/TecharoHQ/yeet/internal/verity"
 	"github.com/Xe/erofs"
 )
 
@@ -67,6 +69,9 @@ var goToSystemd = map[string]string{
 }
 
 func Sysext(p pkgmeta.Package) (foutpath string, err error) {
+	if p.Goarch == "" && p.Verity {
+		p.Goarch = runtime.GOARCH
+	}
 	oldBuild := p.Build
 	buildFunc := func(bi pkgmeta.BuildInput) {
 		oldBuild(bi)
@@ -185,7 +190,15 @@ func buildTo(p pkgmeta.Package, method, dest string) (foutpath string, err error
 		}
 	}()
 
-	os.MkdirAll(dest, 0755)
+	if p.Goarch == "" && p.Verity {
+		p.Goarch = runtime.GOARCH
+	}
+	if p.Verity {
+		dest = filepath.Join(dest, "verity")
+	}
+	if err := os.MkdirAll(dest, 0755); err != nil {
+		return "", err
+	}
 	os.WriteFile(filepath.Join(dest, ".gitignore"), []byte("*\n!.gitignore"), 0644)
 
 	if p.Version == "" {
@@ -200,6 +213,26 @@ func buildTo(p pkgmeta.Package, method, dest string) (foutpath string, err error
 		p.Platform = "linux"
 	}
 
+	foutpath = filepath.Join(dest, fmt.Sprintf("%s_%s_%s_%s.raw", p.Name, p.Version, p.Goarch, method))
+	target := foutpath
+	var opts verity.Options
+	var stage string
+	if p.Verity {
+		opts.Metadata = verity.Metadata{Name: p.Name, Version: p.Version, Goarch: p.Goarch, Class: method}
+		if err = opts.Metadata.Validate(); err != nil {
+			return "", err
+		}
+		opts.Identity, err = verity.LoadIdentity()
+		if err != nil {
+			return "", err
+		}
+		stage, err = os.MkdirTemp(dest, ".verity-")
+		if err != nil {
+			return "", err
+		}
+		defer os.RemoveAll(stage)
+		target = filepath.Join(stage, "filesystem")
+	}
 	dir, err := os.MkdirTemp("", "yeet-mkportable")
 	if err != nil {
 		return "", fmt.Errorf("mkportable: can't make temporary directory")
@@ -228,20 +261,19 @@ func buildTo(p pkgmeta.Package, method, dest string) (foutpath string, err error
 
 	p.Build(bi)
 
-	foutpath = filepath.Join(dest, fmt.Sprintf("%s_%s_%s_%s.raw", p.Name, p.Version, p.Goarch, method))
-	fout, err := os.Create(foutpath)
+	fout, err := os.Create(target)
 	if err != nil {
 		return "", err
 	}
 	defer fout.Close()
 
-	opts := []erofs.BuildOption{
+	fsOpts := []erofs.BuildOption{
 		erofs.WithBlockSize(12),
 		erofs.WithEpoch(internal.SourceEpoch()),
 		erofs.WithCompression(erofs.CompressionAutoLZ4),
 	}
 
-	b := erofs.NewBuilder(fout, opts...)
+	b := erofs.NewBuilder(fout, fsOpts...)
 	dirFS := imageSourceFS{os.DirFS(dir).(fs.ReadLinkFS)}
 
 	if err := b.AddFromFS(dirFS); err != nil {
@@ -252,9 +284,16 @@ func buildTo(p pkgmeta.Package, method, dest string) (foutpath string, err error
 		return "", err
 	}
 
-	slog.Info("built package", "name", p.Name, "arch", p.Goarch, "version", p.Version, "path", fout.Name())
-
-	return fout.Name(), err
+	if p.Verity {
+		if _, err = fout.Seek(0, io.SeekStart); err != nil {
+			return "", err
+		}
+		if err = verity.BuildFile(stage, foutpath, fout, opts); err != nil {
+			return "", err
+		}
+	}
+	slog.Info("built package", "name", p.Name, "arch", p.Goarch, "version", p.Version, "path", foutpath)
+	return foutpath, nil
 }
 
 // imageSourceFS preserves Linux symlink targets when building on Windows.

@@ -132,7 +132,7 @@ func readManifest(data []byte, component, arch string) (map[string]string, error
 		if err != nil || len(decoded) != sha256.Size || strings.ToLower(hash) != hash {
 			return nil, fmt.Errorf("invalid SHA-256 digest")
 		}
-		if _, err := imageVersion(name, component, arch); err != nil {
+		if _, err := imageVersion(strings.TrimSuffix(name, releaseSuffix), component, arch); err != nil {
 			return nil, err
 		}
 		if _, exists := result[name]; exists {

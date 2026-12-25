@@ -92,6 +92,12 @@ Usage:
 
 For more information about system extensions, see the [systemd-sysext documentation](https://www.freedesktop.org/software/systemd/man/latest/systemd-sysext.html).
 
+## Signed GPT disks
+
+Set `verity: true` on `sysext.build`, `confext.build`, or `portable.build` to
+build a signed GPT disk. Each builder returns the path to the disk.
+See [signed GPT images](verity.md) for the credentials and publication gate.
+
 ## `sysupdate`
 
 Build signed update channels for portable services, sysexts, and confexts. Publish
@@ -131,13 +137,14 @@ if (image) {
 `image` can also be the path from `sysext.build` or `confext.build`. The empty-path
 guard handles image builds that the `--filter` expression skips.
 
-All input fields except `type` are required:
+All input fields except `type` and `verity` are required:
 
 | Field                | Meaning                                                                               |
 | :------------------- | :------------------------------------------------------------------------------------ |
 | `component`          | Named sysupdate component, such as `ingressd`.                                        |
 | `version`            | Package version used in the channel filename.                                         |
 | `goarch`             | Go architecture used in the channel path and filename.                                |
+| `verity`             | Set to `true` for signed GPT images and a signed GPT bootstrap. Defaults to `false`.  |
 | `image`              | Existing image path. Yeet preserves its bytes.                                        |
 | `type`               | Optional. `"sysext"` enables automatic activation on Hydaelyn. Omit for staging only. |
 | `baseURL`            | Public HTTPS root for channels, without the component or architecture.                |
@@ -158,6 +165,7 @@ Component names must match `[A-Za-z0-9][A-Za-z0-9.-]*`. The complete
 `yeet-sysupdate@<component>.service` name must not exceed 255 bytes.
 
 The result contains `channelDir`, `confextPath`, `component`, `goarch`, and `baseURL`.
+Signed GPT releases also set `verityImage`. Pass the entire result to `publish`.
 The example produces this layout:
 
 ```text

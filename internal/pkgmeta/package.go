@@ -10,6 +10,7 @@ import (
 )
 
 type Package struct {
+	Verity      bool     `json:"verity"`
 	Name        string   `json:"name"`
 	Version     string   `json:"version"`
 	Description string   `json:"description"`

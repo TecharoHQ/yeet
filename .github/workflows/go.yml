@@ -49,6 +49,25 @@ jobs:
       - name: Build
         run: go build -o ./var/yeet ./cmd/yeet
 
+      - name: Check signed GPT images
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cryptsetup-bin gdisk python3-jsonschema
+          bash test/verity/bundle.sh "$RUNNER_TEMP/yeet-m4b"
+
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        if: runner.os == 'Linux'
+        with:
+          name: yeet-m4b-${{ runner.arch }}
+          path: ${{ runner.temp }}/yeet-m4b
+          if-no-files-found: error
+
+      - name: Build without CGO
+        env:
+          CGO_ENABLED: "0"
+        run: go build ./...
+
       - name: Test
         run: |
           go vet ./...

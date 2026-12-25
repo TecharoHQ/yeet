@@ -1,0 +1,135 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Yeet GPT manifest v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "version",
+    "goarch",
+    "class",
+    "schema",
+    "sha256",
+    "size",
+    "algorithm",
+    "format",
+    "dataBlockSize",
+    "hashBlockSize",
+    "superblockUUID",
+    "dataBlocks",
+    "hashBlocks",
+    "saltPolicy",
+    "salt",
+    "rootHash",
+    "certificateFingerprint",
+    "diskUUID",
+    "partitions"
+  ],
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "goarch": {
+      "type": "string",
+      "minLength": 1
+    },
+    "class": {
+      "enum": ["sysext", "confext", "portable"]
+    },
+    "schema": {
+      "const": 1
+    },
+    "sha256": {
+      "$ref": "#/$defs/digest"
+    },
+    "size": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "algorithm": {
+      "const": "sha256"
+    },
+    "format": {
+      "const": 1
+    },
+    "dataBlockSize": {
+      "const": 4096
+    },
+    "hashBlockSize": {
+      "const": 4096
+    },
+    "superblockUUID": {
+      "$ref": "#/$defs/uuid"
+    },
+    "dataBlocks": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "hashBlocks": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "saltPolicy": {
+      "enum": ["v1", "explicit"]
+    },
+    "salt": {
+      "$ref": "#/$defs/digest"
+    },
+    "rootHash": {
+      "$ref": "#/$defs/digest"
+    },
+    "certificateFingerprint": {
+      "$ref": "#/$defs/digest"
+    },
+    "diskUUID": {
+      "$ref": "#/$defs/uuid"
+    },
+    "partitions": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": {
+        "$ref": "#/$defs/partition"
+      }
+    }
+  },
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "digest": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "partition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "uuid", "offset", "size"],
+      "properties": {
+        "type": {
+          "$ref": "#/$defs/uuid"
+        },
+        "uuid": {
+          "$ref": "#/$defs/uuid"
+        },
+        "offset": {
+          "$ref": "#/$defs/aligned"
+        },
+        "size": {
+          "$ref": "#/$defs/aligned"
+        }
+      }
+    },
+    "aligned": {
+      "type": "integer",
+      "minimum": 4096,
+      "multipleOf": 4096
+    }
+  }
+}

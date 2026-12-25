@@ -9,11 +9,14 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/TecharoHQ/yeet/internal/artifact"
 	"github.com/TecharoHQ/yeet/internal/mkportable"
 	"github.com/TecharoHQ/yeet/internal/pkgmeta"
+	"github.com/TecharoHQ/yeet/internal/verity"
 )
 
 type BuildOptions struct {
+	Verity             bool   `json:"verity"`
 	Component          string `json:"component"`
 	Version            string `json:"version"`
 	Goarch             string `json:"goarch"`
@@ -25,6 +28,7 @@ type BuildOptions struct {
 }
 
 type Release struct {
+	VerityImage string `json:"verityImage"`
 	ChannelDir  string `json:"channelDir"`
 	ConfextPath string `json:"confextPath"`
 	Component   string `json:"component"`
@@ -52,6 +56,10 @@ func Build(ctx context.Context, o BuildOptions) (Release, error) {
 	output, err := filepath.Abs(o.OutputDir)
 	if err != nil {
 		return Release{}, err
+	}
+	if o.Verity {
+		output = filepath.Join(output, "verity")
+		o.BaseURL = strings.TrimRight(o.BaseURL, "/") + "/verity"
 	}
 	r := Release{ChannelDir: filepath.Join(output, o.Component, o.Goarch), ConfextPath: filepath.Join(output, "bootstrap", o.Component, o.Goarch, o.Component+"-updates.raw"), Component: o.Component, Goarch: o.Goarch, BaseURL: strings.TrimRight(o.BaseURL, "/")}
 	if err := os.MkdirAll(r.ChannelDir, 0755); err != nil {
@@ -90,29 +98,39 @@ func Build(ctx context.Context, o BuildOptions) (Release, error) {
 	if err := copyImage(o.Image, image); err != nil {
 		return Release{}, err
 	}
-	digest, err := hashFile(image)
+	imageHash, err := hashFile(image)
 	if err != nil {
 		return Release{}, err
 	}
-	entries, err := localManifest(r.ChannelDir, o.Component, o.Goarch)
+	entries, err := signedEntries(ctx, r, o.SigningFingerprint, stage)
 	if err != nil {
 		return Release{}, err
 	}
-	if old, exists := entries[name]; exists && old != digest {
+	if old, exists := entries[name]; exists && old != imageHash {
 		return Release{}, fmt.Errorf("immutable image %s already exists with different bytes", name)
 	}
-	entries[name] = digest
-	manifest := filepath.Join(stage, "SHA256SUMS")
-	signature := manifest + ".gpg"
-	if err := os.WriteFile(manifest, renderManifest(entries), 0644); err != nil {
+	entries[name] = imageHash
+	gpt, err := isGPT(image)
+	if err != nil {
 		return Release{}, err
+	}
+	_, sidecarErr := os.Lstat(o.Image + verity.Suffix)
+	if gpt != o.Verity || (!gpt && !os.IsNotExist(sidecarErr)) {
+		return Release{}, fmt.Errorf("sysupdate verity option must match the input image")
+	}
+	var files []artifact.File
+	if gpt {
+		r.VerityImage = name
+		if err = copyImage(o.Image+verity.Suffix, image+verity.Suffix); err != nil {
+			return Release{}, err
+		}
 	}
 	publicKey, err := exportPublicKey(ctx, o.SigningFingerprint)
 	if err != nil {
 		return Release{}, err
 	}
 	// Build the confext before prompting for a signing key.
-	confext, err := mkportable.ConfextTo(pkgmeta.Package{Name: o.Component + "-updates", Version: o.Version, Goarch: o.Goarch, Platform: "linux", Build: func(bi pkgmeta.BuildInput) {
+	confext, err := mkportable.ConfextTo(pkgmeta.Package{Verity: gpt, Name: o.Component + "-updates", Version: o.Version, Goarch: o.Goarch, Platform: "linux", Build: func(bi pkgmeta.BuildInput) {
 		path := filepath.Join(bi.Output, "etc", "sysupdate."+o.Component+".d", "10-image.transfer")
 		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 			panic(err)
@@ -167,14 +185,40 @@ func Build(ctx context.Context, o BuildOptions) (Release, error) {
 	if _, err := hashFile(confext); err != nil {
 		return Release{}, fmt.Errorf("bootstrap image: %w", err)
 	}
+	if gpt {
+		data, err := writePair(o, image, confext)
+		if err != nil {
+			return Release{}, err
+		}
+		filename := name + releaseSuffix
+		h := digest(data)
+		if old, ok := entries[filename]; ok && old != h {
+			return Release{}, fmt.Errorf("immutable release manifest conflict")
+		}
+		entries[filename] = h
+		if err = os.WriteFile(image+releaseSuffix, data, 0644); err != nil {
+			return Release{}, err
+		}
+		files = append(files, artifact.File{Source: image + releaseSuffix, Destination: filepath.Join(r.ChannelDir, filename)})
+	}
+	manifest := filepath.Join(stage, "SHA256SUMS")
+	signature := manifest + ".gpg"
+	if err := os.WriteFile(manifest, renderManifest(entries), 0644); err != nil {
+		return Release{}, err
+	}
 	if err := sign(ctx, o.SigningFingerprint, manifest, signature); err != nil {
 		return Release{}, err
 	}
 	if err := verify(ctx, o.SigningFingerprint, manifest, signature); err != nil {
 		return Release{}, err
 	}
-	files := []installFile{{image, filepath.Join(r.ChannelDir, name)}, {confext, r.ConfextPath}, {signature, filepath.Join(r.ChannelDir, "SHA256SUMS.gpg")}, {manifest, filepath.Join(r.ChannelDir, "SHA256SUMS")}}
-	if err := installFiles(stage, files); err != nil {
+	files = append(files,
+		artifact.File{Source: image, Destination: filepath.Join(r.ChannelDir, name)},
+		artifact.File{Source: confext, Destination: r.ConfextPath},
+		artifact.File{Source: signature, Destination: filepath.Join(r.ChannelDir, "SHA256SUMS.gpg")},
+		artifact.File{Source: manifest, Destination: filepath.Join(r.ChannelDir, "SHA256SUMS")},
+	)
+	if err := artifact.Install(stage, files); err != nil {
 		return Release{}, err
 	}
 	return r, nil
@@ -208,57 +252,4 @@ func copyImage(src, dst string) error {
 		return copyErr
 	}
 	return closeErr
-}
-
-type installFile struct{ src, dst string }
-
-// installFiles rolls back ordinary filesystem errors. Publication is separately
-// serialized; this is not a crash-atomic transaction across the two directories.
-func installFiles(stage string, files []installFile) (err error) {
-	type previous struct {
-		destination, backup string
-		installed           bool
-	}
-	var changes []previous
-	defer func() {
-		if err == nil {
-			return
-		}
-		for i := len(changes) - 1; i >= 0; i-- {
-			change := changes[i]
-			if change.installed {
-				if e := os.Remove(change.destination); e != nil {
-					err = fmt.Errorf("%w; rollback removal: %v", err, e)
-				}
-			}
-			if change.backup != "" {
-				if e := os.Rename(change.backup, change.destination); e != nil {
-					err = fmt.Errorf("%w; rollback restore: %v", err, e)
-				}
-			}
-		}
-	}()
-	for i, file := range files {
-		if err = os.MkdirAll(filepath.Dir(file.dst), 0755); err != nil {
-			return err
-		}
-		change := previous{destination: file.dst}
-		if st, e := os.Lstat(file.dst); e == nil {
-			if !st.Mode().IsRegular() {
-				return fmt.Errorf("destination is not a regular file: %s", file.dst)
-			}
-			change.backup = filepath.Join(stage, fmt.Sprintf("backup-%d", i))
-			if err = os.Rename(file.dst, change.backup); err != nil {
-				return err
-			}
-		} else if !os.IsNotExist(e) {
-			return e
-		}
-		changes = append(changes, change)
-		if err = os.Rename(file.src, file.dst); err != nil {
-			return err
-		}
-		changes[len(changes)-1].installed = true
-	}
-	return nil
 }

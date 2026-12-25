@@ -45,6 +45,7 @@ type publication struct {
 	SignatureHash string
 	ConfextHash   string
 	Images        map[string]string
+	ApprovalHash  string
 }
 
 type publicCheck func(context.Context, string, []byte) error
@@ -117,6 +118,9 @@ func publish(ctx context.Context, o PublishOptions, store objectStore, check pub
 	if err = syncDirectory(channelDir); err != nil {
 		return result, err
 	}
+	if o.VerityImage != "" {
+		prefix = path.Join(prefix, "verity")
+	}
 	channelKey := path.Join(prefix, o.Component, o.Goarch)
 	lockKey := path.Join(channelKey, ".sysupdate.lock")
 	acquired, e := store.lock(ctx, lockKey, tx.Token)
@@ -155,7 +159,7 @@ func publish(ctx context.Context, o PublishOptions, store objectStore, check pub
 			}
 		}
 	}
-	currentImages, e := localManifest(o.ChannelDir, o.Component, o.Goarch)
+	currentImages, e := o.selected()
 	if e != nil {
 		return result, e
 	}
@@ -198,6 +202,16 @@ func publish(ctx context.Context, o PublishOptions, store objectStore, check pub
 		return result, fmt.Errorf("saved bootstrap changed: %s: %v", bootstrapPath, e)
 	}
 	bootstrapKey := path.Join(prefix, "bootstrap", o.Component, o.Goarch, o.Component+"-updates.raw")
+	if o.VerityImage != "" {
+		name := o.VerityImage + releaseSuffix + ".gpg"
+		file := filepath.Join(txnDir, name)
+		if sum, e := hashFile(file); e != nil || sum != tx.ApprovalHash {
+			return result, fmt.Errorf("saved release signature changed")
+		}
+		if err = putFile(ctx, store, path.Join(channelKey, name), file, metadataCache, false); err != nil {
+			return result, err
+		}
+	}
 	if err = putFile(ctx, store, bootstrapKey, bootstrapPath, metadataCache, false); err != nil {
 		return result, err
 	}
@@ -252,14 +266,21 @@ func preparePublication(ctx context.Context, o PublishOptions, s objectStore, ch
 			return err
 		}
 	}
-	local, err := localManifest(o.ChannelDir, o.Component, o.Goarch)
+	local, err := o.selected()
 	if err != nil {
 		return err
 	}
 	if len(local) == 0 {
 		return fmt.Errorf("channel contains no images")
 	}
+	approved, err := signedEntries(ctx, o.Release, tx.Fingerprint, dir)
+	if err != nil {
+		return err
+	}
 	for name, sum := range local {
+		if approved[name] != sum {
+			return fmt.Errorf("unsigned local artifact: %s", name)
+		}
 		if prior, ok := entries[name]; ok && prior != sum {
 			return fmt.Errorf("immutable image conflict: %s", name)
 		}
@@ -278,6 +299,14 @@ func preparePublication(ctx context.Context, o PublishOptions, s objectStore, ch
 	if err = copySnapshot(o.ConfextPath, filepath.Join(dir, "bootstrap.raw")); err != nil {
 		return err
 	}
+	tx.ConfextHash, err = hashFile(filepath.Join(dir, "bootstrap.raw"))
+	if err != nil {
+		return err
+	}
+	tx.Images = local
+	if err = prepareGate(ctx, o, dir, tx); err != nil {
+		return err
+	}
 	manifest := renderManifest(entries)
 	mp, sp := filepath.Join(dir, "SHA256SUMS"), filepath.Join(dir, "SHA256SUMS.gpg")
 	if err = os.WriteFile(mp, manifest, 0600); err != nil {
@@ -290,16 +319,15 @@ func preparePublication(ctx context.Context, o PublishOptions, s objectStore, ch
 	if err = sign(ctx, tx.Fingerprint, mp, sp); err != nil {
 		return err
 	}
+	if err = verify(ctx, tx.Fingerprint, mp, sp); err != nil {
+		return err
+	}
 	sig, err = os.ReadFile(sp)
 	if err != nil {
 		return err
 	}
 	if len(sig) == 0 {
 		return fmt.Errorf("empty detached signature")
-	}
-	tx.ConfextHash, err = hashFile(filepath.Join(dir, "bootstrap.raw"))
-	if err != nil {
-		return err
 	}
 	for _, filename := range []string{mp, sp} {
 		f, err := os.OpenFile(filename, os.O_RDWR, 0)
@@ -316,7 +344,6 @@ func preparePublication(ctx context.Context, o PublishOptions, s objectStore, ch
 	}
 	tx.ManifestHash = digest(manifest)
 	tx.SignatureHash = digest(sig)
-	tx.Images = local
 	tx.Prepared = true
 	return nil
 }

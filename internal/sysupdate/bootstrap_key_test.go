@@ -129,7 +129,7 @@ func TestBootstrapContainsPublicSigningCertificate(t *testing.T) {
 			}
 
 			// Import only the bundled certificate into an independent, empty keyring.
-			home, err := os.MkdirTemp(".", ".bootstrap-verifier-")
+			home, err := os.MkdirTemp(".", ".verify-")
 			if err != nil {
 				t.Fatal(err)
 			}

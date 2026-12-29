@@ -108,6 +108,7 @@ func TestVerityBuilders(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			checkImageModes(t, image, tc.class)
 			if b, err := fs.ReadFile(image, tc.marker); err != nil || string(b) != "yeet-verity-ok\n" {
 				t.Fatalf("%v: %q", err, b)
 			}
@@ -149,5 +150,80 @@ func saveFixture(t *testing.T, bundle, class, path string) {
 		if err = os.WriteFile(filepath.Join(dir, "yeetprobe.raw"+suffix), b, 0644); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func checkImageModes(t *testing.T, image fs.FS, class string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		return
+	} // Host modes do not encode Unix permission bits.
+	check := func(name string, want fs.FileMode) {
+		t.Helper()
+		info, err := fs.Stat(image, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := info.Mode().Perm(); got != want {
+			t.Errorf("%s mode %04o, want %04o", name, got, want)
+		}
+	}
+	check(".", 0755)
+	switch class {
+	case "confext":
+		check("etc/extension-release.d/extension-release.yeetprobe", 0644)
+	case "sysext":
+		check("usr/lib/extension-release.d/extension-release.yeetprobe", 0644)
+	case "portable":
+		check("usr/lib/os-release", 0444)
+	}
+}
+
+func TestImageModes(t *testing.T) {
+	old := *internal.PackageDestDir
+	defer func() { *internal.PackageDestDir = old }()
+	*internal.PackageDestDir = t.TempDir()
+	for _, tc := range []struct {
+		class string
+		build func(pkgmeta.Package) (string, error)
+	}{{"confext", Confext}, {"sysext", Sysext}, {"portable", Portable}} {
+		t.Run(tc.class, func(t *testing.T) {
+			modes := map[string]fs.FileMode{"tool": 0755, "private": 0600}
+			path, err := tc.build(pkgmeta.Package{Name: "yeetprobe", Version: "1.0.0", Goarch: "amd64", Build: func(b pkgmeta.BuildInput) {
+				for name, mode := range modes {
+					p := filepath.Join(b.Output, name)
+					if err := os.WriteFile(p, []byte("fixture"), 0600); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Chmod(p, mode); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			f, err := os.Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			image, err := erofs.Open(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkImageModes(t, image, tc.class)
+			if runtime.GOOS != "windows" {
+				for name, mode := range modes {
+					info, err := fs.Stat(image, name)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if info.Mode().Perm() != mode {
+						t.Errorf("%s mode %v, want %v", name, info.Mode(), mode)
+					}
+				}
+			}
+		})
 	}
 }

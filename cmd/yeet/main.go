@@ -256,6 +256,12 @@ func main() {
 				panic(err)
 			}
 		},
+		"symlink": func(target, name string) error {
+			if err := os.MkdirAll(filepath.Dir(name), 0755); err != nil {
+				return err
+			}
+			return os.Symlink(target, name)
+		},
 		"glob": fileGlob,
 	})
 

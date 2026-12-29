@@ -23,10 +23,11 @@ type Package struct {
 	Depends     []string `json:"depends"`
 	Recommends  []string `json:"recommends"`
 
-	EmptyDirs     []string          `json:"emptyDirs"`     // rpm destination path
-	ConfigFiles   map[string]string `json:"configFiles"`   // pwd-relative source path, rpm destination path
-	Documentation map[string]string `json:"documentation"` // pwd-relative source path, file in /usr/share/doc/$Name
-	Files         map[string]string `json:"files"`         // pwd-relative source path, rpm destination path
+	ImageModes    map[string]os.FileMode `json:"imageModes,omitempty"`
+	EmptyDirs     []string               `json:"emptyDirs"`     // rpm destination path
+	ConfigFiles   map[string]string      `json:"configFiles"`   // pwd-relative source path, rpm destination path
+	Documentation map[string]string      `json:"documentation"` // pwd-relative source path, file in /usr/share/doc/$Name
+	Files         map[string]string      `json:"files"`         // pwd-relative source path, rpm destination path
 
 	Build    func(BuildInput)     `json:"build"`
 	Filename func(Package) string `json:"mkFilename"`

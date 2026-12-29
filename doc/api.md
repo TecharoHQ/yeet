@@ -82,6 +82,11 @@ Helpers for building systemd system extension images.
 
 ### `sysext.build`
 
+For sysext, confext and portable images, set `imageModes` to override
+regular file permissions in the image independently of host permissions.
+Use slash-separated paths relative to the image root, for example
+`imageModes: { "usr/libexec/example": 0o755 }`.
+
 Builds a systemd system extension image with a descriptor object. System extensions allow you to extend the system tree (`/usr`) with additional files without modifying the base system image.
 
 The resulting system extension image path will be returned as a string.
@@ -304,6 +309,12 @@ Usage:
 ```js
 file.install("LICENSE", `${doc}/LICENSE`);
 ```
+
+### `file.symlink`
+
+`file.symlink(target, name)` creates parent directories and a symbolic link
+at `name`. The target can be a Linux path that only exists in the image.
+The build host must allow symlink creation.
 
 ## `git`
 

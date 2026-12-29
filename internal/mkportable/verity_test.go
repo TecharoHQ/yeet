@@ -189,7 +189,10 @@ func TestImageModes(t *testing.T) {
 	}{{"confext", Confext}, {"sysext", Sysext}, {"portable", Portable}} {
 		t.Run(tc.class, func(t *testing.T) {
 			modes := map[string]fs.FileMode{"tool": 0755, "private": 0600}
-			path, err := tc.build(pkgmeta.Package{Name: "yeetprobe", Version: "1.0.0", Goarch: "amd64", Build: func(b pkgmeta.BuildInput) {
+			path, err := tc.build(pkgmeta.Package{Name: "yeetprobe", Version: "1.0.0", Goarch: "amd64", ImageModes: map[string]fs.FileMode{"script": 0755}, Build: func(b pkgmeta.BuildInput) {
+				if err := os.WriteFile(filepath.Join(b.Output, "script"), []byte("#!/bin/sh"), 0644); err != nil {
+					t.Fatal(err)
+				}
 				for name, mode := range modes {
 					p := filepath.Join(b.Output, name)
 					if err := os.WriteFile(p, []byte("fixture"), 0600); err != nil {
@@ -213,6 +216,10 @@ func TestImageModes(t *testing.T) {
 				t.Fatal(err)
 			}
 			checkImageModes(t, image, tc.class)
+			script, err := fs.Stat(image, "script")
+			if err != nil || script.Mode().Perm() != 0755 {
+				t.Fatalf("script mode override: %v, %v", script, err)
+			}
 			if runtime.GOOS != "windows" {
 				for name, mode := range modes {
 					info, err := fs.Stat(image, name)

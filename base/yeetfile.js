@@ -5,6 +5,10 @@ for (const goarch of ["amd64", "arm64"]) {
     platform: "linux",
     goarch,
     verity: true,
+    imageModes: {
+      "usr/libexec/techaro/yeet/update": 0o755,
+      "usr/libexec/techaro/yeet/activate-sysext": 0o755,
+    },
     build: ({ out }) => {
       for (const unit of ["yeet-sysupdate@.service", "yeet-sysupdate@.timer"]) {
         file.install(`base/${unit}`, `${out}/usr/lib/systemd/system/${unit}`);
@@ -15,8 +19,10 @@ for (const goarch of ["amd64", "arm64"]) {
           `${out}/usr/libexec/techaro/yeet/${helper}`,
         );
       }
-      $`mkdir -p ${out}/usr/lib/yeet`;
-      $`ln -s /usr/libexec/techaro/yeet/activate-sysext ${out}/usr/lib/yeet/activate-sysext`;
+      file.symlink(
+        "/usr/libexec/techaro/yeet/activate-sysext",
+        `${out}/usr/lib/yeet/activate-sysext`,
+      );
     },
   });
 

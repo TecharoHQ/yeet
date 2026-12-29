@@ -37,7 +37,8 @@ export YEET_VERITY_KEY="$signer/verity.key"
 go run ./cmd/yeet --fname base/yeetfile.js
 ```
 
-Keep the generated disk and its adjacent manifest together in `var/verity/`.
+The recipe builds amd64 and arm64 disks in `var/verity/`. Keep each disk
+with its adjacent manifest and select the pair for the target host.
 Other recipes use the same variables with `verity: true`.
 
 ## Provision and rotate

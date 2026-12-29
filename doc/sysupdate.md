@@ -198,11 +198,13 @@ images on the node. It does not limit channel retention.
 
 ## Install Yeet base
 
-Use this experimental sysext on amd64 hosts without native Yeet templates.
+Use this experimental sysext on amd64 or arm64 hosts without native Yeet templates.
 Installing it over Hydaelyn would shadow the native units. On the signing
 runner, configure [the image signing identity](verity.md) and run
 `go run ./cmd/yeet --fname base/yeetfile.js` from a tagged checkout.
-Transfer the disk in `var/verity/` and its adjacent `.manifest.json` through
+The recipe builds separate amd64 and arm64 disks. For SteamOS alone append
+`--filter 'goarch == "amd64"'`. Transfer the matching disk from
+`var/verity/` and its adjacent `.manifest.json` through
 an authenticated channel. Verify both against digests obtained independently
 from the signing runner. Keep private keys off the target.
 

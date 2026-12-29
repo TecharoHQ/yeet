@@ -39,17 +39,36 @@ func TestBaseRecipe(t *testing.T) {
 	}
 	t.Setenv("YEET_VERITY_KEY", filepath.Join(identity, "verity.key"))
 	t.Setenv("YEET_VERITY_CERT", filepath.Join(identity, "verity.crt"))
+	if err := run(`goarch == "arm64"`); err != nil {
+		t.Fatal(err)
+	}
+	if paths, err := filepath.Glob(filepath.Join(dest, "verity", "*.raw")); err != nil || len(paths) != 1 || filepath.Base(paths[0]) != "yeet-base_1.0.0_arm64_sysext.raw" {
+		t.Fatalf("filtered images %v: %v", paths, err)
+	}
+	dest = t.TempDir()
 	if err := run("true"); err != nil {
 		t.Fatal(err)
 	}
+	for arch, systemdArch := range map[string]string{"amd64": "x86-64", "arm64": "arm64"} {
+		t.Run(arch, func(t *testing.T) {
+			checkBaseImage(t, dest, arch, systemdArch)
+		})
+	}
+}
+
+func checkBaseImage(t *testing.T, dest, arch, systemdArch string) {
+	t.Helper()
 	cert, err := verity.Certificate()
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(dest, "verity", "yeet-base_1.0.0_amd64_sysext.raw")
+	path := filepath.Join(dest, "verity", "yeet-base_1.0.0_"+arch+"_sysext.raw")
 	m, err := verity.VerifyFile(path, cert)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if m.Goarch != arch {
+		t.Fatalf("manifest architecture %q, want %q", m.Goarch, arch)
 	}
 	f, err := os.Open(path)
 	if err != nil {
@@ -61,14 +80,19 @@ func TestBaseRecipe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	const release = "usr/lib/extension-release.d/extension-release.yeet-base"
+	data, err := fs.ReadFile(image, release)
+	if err != nil || !strings.Contains(string(data), "\nARCHITECTURE="+systemdArch+"\n") {
+		t.Fatalf("release metadata %q: %v", data, err)
+	}
 	const link = "usr/lib/yeet/activate-sysext"
 	want := map[string]bool{
-		link: true,
-		"usr/lib/extension-release.d/extension-release.yeet-base": true,
-		"usr/lib/systemd/system/yeet-sysupdate@.service":          true,
-		"usr/lib/systemd/system/yeet-sysupdate@.timer":            true,
-		"usr/libexec/techaro/yeet/update":                         true,
-		"usr/libexec/techaro/yeet/activate-sysext":                true,
+		link:    true,
+		release: true,
+		"usr/lib/systemd/system/yeet-sysupdate@.service": true,
+		"usr/lib/systemd/system/yeet-sysupdate@.timer":   true,
+		"usr/libexec/techaro/yeet/update":                true,
+		"usr/libexec/techaro/yeet/activate-sysext":       true,
 	}
 	err = fs.WalkDir(image, ".", func(name string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {

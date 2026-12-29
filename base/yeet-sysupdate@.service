@@ -1,0 +1,14 @@
+[Unit]
+Description=Download verified Yeet updates for %i
+Wants=network-online.target
+Requires=systemd-confext.service systemd-sysext.service
+After=network-online.target systemd-confext.service systemd-sysext.service
+AssertFileNotEmpty=/etc/sysupdate.%i.d/10-image.transfer
+AssertFileNotEmpty=/etc/yeet/keys/%i.gpg
+
+[Service]
+Type=oneshot
+StateDirectory=yeet/%i
+StateDirectoryMode=0755
+TimeoutStartSec=32min
+ExecStart=/usr/libexec/techaro/yeet/update %i

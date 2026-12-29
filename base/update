@@ -1,0 +1,29 @@
+#!/usr/bin/bash
+set -euo pipefail
+export LC_ALL=C
+
+if [[ $# != 1 || ! ${1-} =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]{0,230}$ ]]; then
+    echo "Usage: update COMPONENT" >&2
+    exit 2
+fi
+
+key=/etc/yeet/keys/$1.gpg
+admin=/etc/systemd/import-pubring
+target=$admin.pgp
+if [[ ! -e $target && ! -L $target && ! -e $admin.gpg && ! -L $admin.gpg ]]; then
+    target=/usr/lib/systemd/import-pubring.pgp
+fi
+[[ -f $target && ! -L $target ]]
+
+# Only the download needs the private bind. Check the effective keyring
+# again inside the namespace before handing control to sysupdate.
+exec /usr/bin/systemd-run --wait --pipe --collect --expand-environment=no \
+    -p RuntimeMaxSec=30min -p TimeoutStopSec=30s -p "PartOf=yeet-sysupdate@$1.service" \
+    -p "BindReadOnlyPaths=$key:$target" \
+    /usr/bin/bash -eu -c '
+        [[ $2 -ef $3 ]]
+        if [[ $3 != "$4.pgp" ]]; then
+            [[ ! -e $4.pgp && ! -L $4.pgp && ! -e $4.gpg && ! -L $4.gpg ]]
+        fi
+        exec /usr/lib/systemd/systemd-sysupdate --component="$1" update
+    ' yeet "$1" "$key" "$target" "$admin"

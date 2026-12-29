@@ -1,0 +1,11 @@
+[Unit]
+Description=Periodically download Yeet updates for %i
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=15m
+Persistent=true
+Unit=yeet-sysupdate@%i.service
+
+[Install]
+WantedBy=timers.target

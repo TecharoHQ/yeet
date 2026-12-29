@@ -1,0 +1,89 @@
+#!/usr/bin/bash
+set -euo pipefail
+export LC_ALL=C
+
+if [[ $# != 1 || ! ${1-} =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]{0,230}$ ]]; then
+    echo "Usage: activate-sysext COMPONENT" >&2
+    exit 2
+fi
+
+component=$1
+if [[ $component == yeet-base ]]; then
+    echo "Refusing to replace the base extension" >&2
+    exit 1
+fi
+stage=/var/lib/yeet/$component
+extensions=/var/lib/extensions
+active=$extensions/$component.raw
+previous=$active.previous
+merged=/usr/.systemd-sysext/extensions
+
+# A refresh rebuilds the entire overlay. Serialize all Yeet activations.
+mkdir -p "$extensions"
+exec 9< "$extensions"
+flock -x 9
+image=$(realpath -e "$stage/current")
+if [[ ${image%/*} != "$stage" || $image != *.raw || ! -f $image || ! -s $image ]]; then
+    echo "Invalid staged image: $image" >&2
+    exit 1
+fi
+if [[ -L $active || ( -e $active && ! -f $active ) ]]; then
+    echo "Refusing to replace $active" >&2
+    exit 1
+fi
+
+is_merged() {
+    [[ -f $merged ]] && grep -Fxq -- yeet-base "$merged" && grep -Fxq -- "$component" "$merged"
+}
+
+refresh() {
+    systemd-sysext refresh && is_merged && systemctl daemon-reload
+}
+
+if [[ -f $active ]]; then
+    status=0
+    if command -v cmp >/dev/null; then
+        cmp -s "$image" "$active" || status=$?
+    else
+        source_hash=$(sha256sum < "$image")
+        active_hash=$(sha256sum < "$active")
+        [[ $source_hash == "$active_hash" ]] || status=1
+    fi
+    case $status in
+        0) is_merged || refresh; exit 0 ;;
+        1) ;; # Different images
+        *) echo "Cannot compare $image and $active" >&2; exit "$status" ;;
+    esac
+fi
+
+# Only the final .raw name is discoverable by systemd-sysext.
+tmp=$(mktemp "$extensions/.$component.XXXXXXXX")
+rollback=0
+had_active=0
+cleanup() {
+    if (( rollback )); then
+        echo "Activation failed, rolling back $component" >&2
+        if (( had_active )); then
+            mv -fT "$previous" "$active"
+        else
+            rm -f "$active"
+        fi
+        systemd-sysext refresh
+        systemctl daemon-reload
+    fi
+    rm -f "$tmp"
+}
+trap cleanup EXIT
+trap 'exit 1' INT TERM HUP
+cp --reflink=auto "$image" "$tmp"
+chmod 0644 "$tmp"
+if [[ -f $active ]]; then
+    ln -fT "$active" "$previous"
+    had_active=1
+fi
+rollback=1
+mv -fT "$tmp" "$active"
+if ! refresh; then
+    exit 1
+fi
+rollback=0

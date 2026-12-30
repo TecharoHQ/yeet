@@ -1,5 +1,7 @@
 # Signed GPT images
 
+Generate a signing pair with [yeet-verity-gencerts](../cmd/yeet-verity-gencerts/README.md) or use an existing identity.
+
 Set `YEET_VERITY_CERT` to a PEM X.509 certificate and `YEET_VERITY_KEY` to
 its unencrypted RSA private key file (PKCS#1 or PKCS#8, at least 2048 bits).
 Keep the private key outside the checkout and the build output. Restrict access

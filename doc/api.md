@@ -82,6 +82,11 @@ Helpers for building systemd system extension images.
 
 ### `sysext.build`
 
+For sysext, confext and portable images, set `imageModes` to override
+regular file permissions in the image independently of host permissions.
+Use slash-separated paths relative to the image root, for example
+`imageModes: { "usr/libexec/example": 0o755 }`.
+
 Builds a systemd system extension image with a descriptor object. System extensions allow you to extend the system tree (`/usr`) with additional files without modifying the base system image.
 
 The resulting system extension image path will be returned as a string.
@@ -103,7 +108,7 @@ See [signed GPT images](verity.md) for the credentials and publication gate.
 Build signed update channels for portable services, sysexts, and confexts. Publish
 those channels to Tigris through its S3 API. Each component has its own channel.
 By default, the operator controls payload activation after each download.
-The optional `type: "sysext"` enables activation through Hydaelyn's helper.
+The optional `type: "sysext"` enables activation through the host's helper.
 
 See the [sysupdate guide](sysupdate.md) for signing, trusted bootstrap installation,
 publication recovery, and node acceptance tests.
@@ -139,20 +144,20 @@ guard handles image builds that the `--filter` expression skips.
 
 All input fields except `type` and `verity` are required:
 
-| Field                | Meaning                                                                               |
-| :------------------- | :------------------------------------------------------------------------------------ |
-| `component`          | Named sysupdate component, such as `ingressd`.                                        |
-| `version`            | Package version used in the channel filename.                                         |
-| `goarch`             | Go architecture used in the channel path and filename.                                |
-| `verity`             | Set to `true` for signed GPT images and a signed GPT bootstrap. Defaults to `false`.  |
-| `image`              | Existing image path. Yeet preserves its bytes.                                        |
-| `type`               | Optional. `"sysext"` enables automatic activation on Hydaelyn. Omit for staging only. |
-| `baseURL`            | Public HTTPS root for channels, without the component or architecture.                |
-| `outputDir`          | Local root for the channel and bootstrap outputs.                                     |
-| `signingFingerprint` | Full fingerprint of the signing key or signing subkey in GnuPG.                       |
+| Field                | Meaning                                                                                       |
+| :------------------- | :-------------------------------------------------------------------------------------------- |
+| `component`          | Named sysupdate component, such as `ingressd`.                                                |
+| `version`            | Package version used in the channel filename.                                                 |
+| `goarch`             | Go architecture used in the channel path and filename.                                        |
+| `verity`             | Set to `true` for signed GPT images and a signed GPT bootstrap. Defaults to `false`.          |
+| `image`              | Existing image path. Yeet preserves its bytes.                                                |
+| `type`               | Optional. `"sysext"` enables automatic activation on compatible hosts. Omit for staging only. |
+| `baseURL`            | Public HTTPS root for channels, without the component or architecture.                        |
+| `outputDir`          | Local root for the channel and bootstrap outputs.                                             |
+| `signingFingerprint` | Full fingerprint of the signing key or signing subkey in GnuPG.                               |
 
 Unsupported nonempty `type` values cause an error. An empty string retains
-staging-only behavior. `type: "sysext"` requires a Hydaelyn release that contains
+staging-only behavior. `type: "sysext"` requires Hydaelyn or [Yeet base](sysupdate.md#install-yeet-base) to supply
 `/usr/lib/yeet/activate-sysext`. The bootstrap adds an instance-specific service
 drop-in with `ExecStartPost=/usr/lib/yeet/activate-sysext %i`. A helper failure
 fails the update service. A second drop-in at
@@ -181,8 +186,7 @@ dist/sysupdate/
 The bootstrap includes the transfer configuration and a binary public keyring at
 `/etc/yeet/keys/<component>.gpg`. Yeet exports the public certificate for
 `signingFingerprint`, including its signing subkey when applicable. No separate
-key file argument or private-key export is needed. Use this keyring with
-`SYSTEMD_OPENPGP_KEYRING` when running sysupdate. Deliver the bootstrap through a
+key file argument or private-key export is needed. Yeet base binds this keyring privately for each update. Deliver the bootstrap through a
 trusted process; its bundled key does not authenticate the bootstrap itself.
 
 Installing the trusted bootstrap opts the host into hourly staging. Each
@@ -305,6 +309,12 @@ Usage:
 ```js
 file.install("LICENSE", `${doc}/LICENSE`);
 ```
+
+### `file.symlink`
+
+`file.symlink(target, name)` creates parent directories and a symbolic link
+at `name`. The target can be a Linux path that only exists in the image.
+The build host must allow symlink creation.
 
 ## `git`
 

@@ -196,6 +196,78 @@ The directory name gives sysupdate its component name. The target directory
 stages images separately from activation. `InstancesMax=2` controls installed
 images on the node. It does not limit channel retention.
 
+## Install Yeet base
+
+Use this experimental sysext on amd64 or arm64 hosts without native Yeet templates.
+Installing it over Hydaelyn would shadow the native units. On the signing
+runner, configure [the image signing identity](verity.md) and run
+`go run ./cmd/yeet --fname base/yeetfile.js` from a tagged checkout.
+The recipe builds separate amd64 and arm64 disks. For SteamOS alone append
+`--filter 'goarch == "amd64"'`. Transfer the matching disk from
+`var/verity/` and its adjacent `.manifest.json` through
+an authenticated channel. Verify both against digests obtained independently
+from the signing runner. Keep private keys off the target.
+
+Provision the image certificate in systemd and kernel trust separately.
+Require signed verity for both extension classes. The base grants no trust.
+Keep component bootstraps as confexts. Existing Hydaelyn paths work unchanged.
+The base supplies the native timer and links `/usr/lib/yeet/activate-sysext`
+to `/usr/libexec/techaro/yeet/activate-sysext`. Reserve `yeet-base` for the base.
+For signed components set `verity: true` on both builds and use
+`type: "sysext"` on sysupdate for activation.
+Follow the [release gate](verity.md#release-gate) for the exact pair.
+
+### Disposable VM acceptance
+
+Use an amd64 test VM matching SteamOS systemd 261.2. Record kernel, architecture
+and systemd versions. Run [M4b](verity.md#m4b-compatibility-checks) first.
+Stop if the host accepts unsigned extensions. Check for Bash, flock, GnuPG,
+systemd-run, sysupdate, confext and sysext. Set BASE to the received disk,
+YEET_VERITY_CERT to the trusted public certificate and BOOTSTRAP to the
+authenticated Sakurajima bootstrap. Run as root in the VM.
+
+```sh
+python3 test/verity/check.py --kernel "$BASE" "$YEET_VERITY_CERT"
+install -Dm644 "$BASE" /var/lib/extensions/yeet-base.raw
+systemd-sysext refresh
+systemctl daemon-reload
+systemd-analyze verify yeet-sysupdate@sakurajima.service yeet-sysupdate@sakurajima.timer
+systemctl list-timers --all 'yeet-sysupdate@*'
+```
+
+Expect no timers. Then subscribe to a test channel.
+
+```sh
+install -Dm644 "$BOOTSTRAP" /var/lib/confexts/sakurajima-updates.raw
+systemd-confext refresh
+systemctl daemon-reload
+systemctl start yeet-sysupdate@sakurajima.timer
+journalctl -fu yeet-sysupdate@sakurajima.service
+```
+
+The first job should start after one second. After it exits check
+`readlink -e /var/lib/yeet/sakurajima/current`, `systemd-sysext list` and
+`systemctl is-active sakurajima.service` from the host. Repeat with a newer
+release. Confirm both yeet-base and the component remain merged after each refresh. Reboot and confirm hourly scheduling without manual intervention.
+If boot precedes the merge, provision a host-side hook ordered after both extension merges before
+boot that reloads units, starts only instances linked to the base timer in
+`timers.target.wants` and stops stale instances. Block rollout until tested.
+
+Each transfer privately overlays the existing administrator import-pubring.pgp
+or, only when both administrator keyring names are absent, the vendor
+`/usr/lib/systemd/import-pubring.pgp`. Missing targets and symlinks fail closed.
+Exercise two independently signed channels, swapped and missing keys, a host
+key trusting the wrong signer and a damaged download. Compare host keyring
+hashes and the active disk before and after. Only the component key should
+authorize a download. Force a merge failure with an incompatible extension
+and verify restoration of the previous disk and merge.
+
+To unsubscribe, stop the timer, wait for the service to finish, remove only
+the component bootstrap, refresh confexts and reload units. Verify the timer
+stays absent after reboot. Remove the base last by deleting `/var/lib/extensions/yeet-base.raw`, refreshing sysexts and reloading units. To retire the payload too,
+stop the component service, remove its disk from `/var/lib/extensions`, run
+`systemd-sysext refresh` and reload units.
+
 ## Install the bootstrap on a Hydaelyn node
 
 Deliver the bootstrap through a trusted fleet process. Alternatively, verify a
@@ -238,7 +310,7 @@ without a timer link stays unscheduled.
 
 These commands require a systemd version that supports named components and
 `SYSTEMD_OPENPGP_KEYRING`. Run the supplied commands during node acceptance to
-verify compatibility with the installed systemd version. The component-specific keyring overrides the default import keyrings.
+verify compatibility with the installed systemd version. Do not rely on this variable on systemd 261.2. Use the private bind described above on Yeet base.
 See the [systemd environment documentation](https://systemd.io/ENVIRONMENT/).
 
 ## Migrate existing bootstraps
@@ -256,7 +328,7 @@ Do not run `systemctl enable` against the merged, read-only `/etc` tree.
 
 Without `type`, a successful update only stages the image. The operator controls
 activation and service restarts. Direct `systemd-sysupdate` commands always only
-stage images. Automatic activation requires the Hydaelyn update service.
+stage images. Automatic activation requires the matching Yeet update service.
 
 | Payload          | Activation after download                                                                                                |
 | :--------------- | :----------------------------------------------------------------------------------------------------------------------- |
@@ -284,7 +356,7 @@ const release = sysupdate.build({
 });
 ```
 
-This option requires a Hydaelyn release that contains
+This option requires Yeet base or a Hydaelyn release that contains
 `/usr/lib/yeet/activate-sysext`. The helper owns atomic installation, merge
 verification, rollback, and skipping unchanged images. Yeet generates the
 configuration and does not implement activation or restart application services.

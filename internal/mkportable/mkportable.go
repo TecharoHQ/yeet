@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"text/template"
@@ -43,7 +44,11 @@ func ConfextTo(p pkgmeta.Package, dest string) (foutpath string, err error) {
 		if err := os.MkdirAll(filepath.Join(bi.Output, "etc", "extension-release.d"), 0755); err != nil {
 			panic(err)
 		}
-		if err := os.WriteFile(filepath.Join(bi.Output, "etc", "extension-release.d", "extension-release."+p.Name), []byte(confextReleaseTemplate), 0644); err != nil {
+		release := filepath.Join(bi.Output, "etc", "extension-release.d", "extension-release."+p.Name)
+		if err := os.WriteFile(release, []byte(confextReleaseTemplate), 0644); err != nil {
+			panic(err)
+		}
+		if err := os.Chmod(release, 0644); err != nil {
 			panic(err)
 		}
 	}
@@ -83,7 +88,7 @@ func Sysext(p pkgmeta.Package) (foutpath string, err error) {
 		}
 		defer fout.Close()
 
-		if err := fout.Chmod(0666); err != nil {
+		if err := fout.Chmod(0644); err != nil {
 			panic(err) // caught by upstream
 		}
 
@@ -130,7 +135,13 @@ func Portable(p pkgmeta.Package) (foutpath string, err error) {
 		oldBuild(bi)
 
 		os.MkdirAll(filepath.Join(bi.Output, "usr", "lib"), 0755)
-		os.WriteFile(filepath.Join(bi.Output, "usr", "lib", "os-release"), []byte(fmt.Sprintf("BUILD_ID=%s\nID=yeet-minimal\nPORTABLE_ID=%s\nPORTABLE_PRETTY_NAME=%s\nPRETTY_NAME=Yeet Minimal\n", yeet.Version, p.Name, p.Name)), 0444)
+		release := filepath.Join(bi.Output, "usr", "lib", "os-release")
+		if err := os.WriteFile(release, []byte(fmt.Sprintf("BUILD_ID=%s\nID=yeet-minimal\nPORTABLE_ID=%s\nPORTABLE_PRETTY_NAME=%s\nPRETTY_NAME=Yeet Minimal\n", yeet.Version, p.Name, p.Name)), 0444); err != nil {
+			panic(err)
+		}
+		if err := os.Chmod(release, 0444); err != nil {
+			panic(err)
+		}
 
 		os.MkdirAll(filepath.Join(bi.Output, "etc"), 0755)
 		os.WriteFile(filepath.Join(bi.Output, "etc", "resolv.conf"), nil, 0444)
@@ -233,12 +244,19 @@ func buildTo(p pkgmeta.Package, method, dest string) (foutpath string, err error
 		defer os.RemoveAll(stage)
 		target = filepath.Join(stage, "filesystem")
 	}
-	dir, err := os.MkdirTemp("", "yeet-mkportable")
+	workspace, err := os.MkdirTemp("", "yeet-mkportable")
 	if err != nil {
-		return "", fmt.Errorf("mkportable: can't make temporary directory")
+		return "", fmt.Errorf("mkportable: can't make temporary directory: %w", err)
 	}
-	defer os.RemoveAll(dir)
-	os.MkdirAll(dir, 0755)
+	defer os.RemoveAll(workspace)
+	// EROFS inherits the root mode. Keep the enclosing workspace private.
+	dir := filepath.Join(workspace, "root")
+	if err := os.Mkdir(dir, 0755); err != nil {
+		return "", err
+	}
+	if err := os.Chmod(dir, 0755); err != nil {
+		return "", err
+	}
 
 	cgoEnabled := os.Getenv("CGO_ENABLED")
 	defer func() {
@@ -274,7 +292,7 @@ func buildTo(p pkgmeta.Package, method, dest string) (foutpath string, err error
 	}
 
 	b := erofs.NewBuilder(fout, fsOpts...)
-	dirFS := imageSourceFS{os.DirFS(dir).(fs.ReadLinkFS)}
+	dirFS := imageSourceFS{os.DirFS(dir).(fs.ReadLinkFS), p.ImageModes}
 
 	if err := b.AddFromFS(dirFS); err != nil {
 		return "", err
@@ -299,6 +317,38 @@ func buildTo(p pkgmeta.Package, method, dest string) (foutpath string, err error
 // imageSourceFS preserves Linux symlink targets when building on Windows.
 type imageSourceFS struct {
 	fs.ReadLinkFS
+	modes map[string]fs.FileMode
+}
+
+type imageFileInfo struct {
+	fs.FileInfo
+	mode fs.FileMode
+}
+
+func (i imageFileInfo) Mode() fs.FileMode { return i.mode }
+
+// Apply target permissions at serialization time even on hosts without Unix modes.
+func (f imageSourceFS) ReadDir(dir string) ([]fs.DirEntry, error) {
+	entries, err := fs.ReadDir(f.ReadLinkFS, dir)
+	if err != nil || len(f.modes) == 0 {
+		return entries, err
+	}
+	for i, entry := range entries {
+		name := path.Join(dir, entry.Name())
+		mode, ok := f.modes[name]
+		if !ok {
+			continue
+		}
+		if !entry.Type().IsRegular() || mode != mode.Perm() {
+			return nil, fmt.Errorf("invalid image mode override for %q", name)
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return nil, err
+		}
+		entries[i] = fs.FileInfoToDirEntry(imageFileInfo{info, mode})
+	}
+	return entries, nil
 }
 
 func (f imageSourceFS) ReadLink(name string) (string, error) {

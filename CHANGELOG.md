@@ -1,3 +1,10 @@
+# [0.15.0](https://github.com/TecharoHQ/yeet/compare/v0.14.0...v0.15.0) (2026-12-30)
+
+### Features
+
+- **base:** build signed Yeet bootstrap sysexts for amd64 and arm64 ([#111](https://github.com/TecharoHQ/yeet/issues/111)) ([1b14894](https://github.com/TecharoHQ/yeet/commit/1b148946760ac925598cee11cfefc4881c214531))
+- build signed dm-verity GPT images for systemd ([#110](https://github.com/TecharoHQ/yeet/issues/110)) ([657d3e8](https://github.com/TecharoHQ/yeet/commit/657d3e8e6136fcfad18b728751a8872607e767a1))
+
 # [0.14.0](https://github.com/TecharoHQ/yeet/compare/v0.13.0...v0.14.0) (2026-12-20)
 
 ### Bug Fixes

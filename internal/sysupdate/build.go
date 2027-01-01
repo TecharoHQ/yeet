@@ -16,15 +16,17 @@ import (
 )
 
 type BuildOptions struct {
-	Verity             bool   `json:"verity"`
-	Component          string `json:"component"`
-	Version            string `json:"version"`
-	Goarch             string `json:"goarch"`
-	Image              string `json:"image"`
-	Type               string `json:"type,omitempty"`
-	BaseURL            string `json:"baseURL"`
-	OutputDir          string `json:"outputDir"`
-	SigningFingerprint string `json:"signingFingerprint"`
+	Required           bool                      `json:"required"`
+	ExtensionRelease   *pkgmeta.ExtensionRelease `json:"extensionRelease,omitempty"`
+	Verity             bool                      `json:"verity"`
+	Component          string                    `json:"component"`
+	Version            string                    `json:"version"`
+	Goarch             string                    `json:"goarch"`
+	Image              string                    `json:"image"`
+	Type               string                    `json:"type,omitempty"`
+	BaseURL            string                    `json:"baseURL"`
+	OutputDir          string                    `json:"outputDir"`
+	SigningFingerprint string                    `json:"signingFingerprint"`
 }
 
 type Release struct {
@@ -38,8 +40,11 @@ type Release struct {
 
 // Build creates a signed channel without publishing or activating the image.
 func Build(ctx context.Context, o BuildOptions) (Release, error) {
-	if o.Type != "" && o.Type != "sysext" {
-		return Release{}, fmt.Errorf("unsupported sysupdate type %q: omit type for staging only or use %q", o.Type, "sysext")
+	if o.Required && o.Type == "" {
+		return Release{}, fmt.Errorf("required updates need an activation type")
+	}
+	if o.Type != "" && o.Type != "sysext" && o.Type != "confext" {
+		return Release{}, fmt.Errorf("unsupported sysupdate type %q: omit type for staging only or use confext or %q", o.Type, "sysext")
 	}
 	if err := validateChannel(o.Component, o.Goarch, o.BaseURL); err != nil {
 		return Release{}, err
@@ -130,7 +135,7 @@ func Build(ctx context.Context, o BuildOptions) (Release, error) {
 		return Release{}, err
 	}
 	// Build the confext before prompting for a signing key.
-	confext, err := mkportable.ConfextTo(pkgmeta.Package{Verity: gpt, Name: o.Component + "-updates", Version: o.Version, Goarch: o.Goarch, Platform: "linux", Build: func(bi pkgmeta.BuildInput) {
+	confext, err := mkportable.ConfextTo(pkgmeta.Package{ExtensionRelease: o.ExtensionRelease, Verity: gpt, Name: o.Component + "-updates", Version: o.Version, Goarch: o.Goarch, Platform: "linux", Build: func(bi pkgmeta.BuildInput) {
 		path := filepath.Join(bi.Output, "etc", "sysupdate."+o.Component+".d", "10-image.transfer")
 		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 			panic(err)
@@ -160,15 +165,26 @@ func Build(ctx context.Context, o BuildOptions) (Release, error) {
 		if err := os.WriteFile(initialUpdatePath, []byte("[Timer]\nOnActiveSec=1s\nRandomizedDelaySec=0\n"), 0644); err != nil {
 			panic(err)
 		}
-		if o.Type == "sysext" {
+		if o.Required {
+			dir := filepath.Join(bi.Output, "etc/systemd/system/yeet-required.target.requires")
+			if err := os.MkdirAll(dir, 0755); err != nil {
+				panic(err)
+			}
+			if err := os.Symlink("/usr/lib/systemd/system/yeet-ensure@.service", filepath.Join(dir, "yeet-ensure@"+o.Component+".service")); err != nil {
+				panic(err)
+			}
+		}
+		if o.Type != "" {
 			activationPath := filepath.Join(bi.Output, "etc", "systemd", "system", "yeet-sysupdate@"+o.Component+".service.d", "activation.conf")
 			if err := os.MkdirAll(filepath.Dir(activationPath), 0755); err != nil {
 				panic(err)
 			}
 			// Do not ignore helper failures: activation is part of the update job.
-			if err := os.WriteFile(activationPath, []byte("[Service]\nExecStartPost=/usr/lib/yeet/activate-sysext %i\n"), 0644); err != nil {
+			if err := os.WriteFile(activationPath, []byte("[Service]\nExecStartPost=/usr/lib/yeet/activate-"+o.Type+" %i\n"), 0644); err != nil {
 				panic(err)
 			}
+		}
+		if o.Type == "sysext" {
 			servicePath := filepath.Join(bi.Output, "etc", "systemd", "system", "systemd-sysext.service.d", "99-"+o.Component+".conf")
 			if err := os.MkdirAll(filepath.Dir(servicePath), 0755); err != nil {
 				panic(err)

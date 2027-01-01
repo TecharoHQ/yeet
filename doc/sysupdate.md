@@ -558,3 +558,16 @@ Record the host revision and systemd version with the results.
 
 Record the node image, systemd version, Tigris test prefix, and YubiKey model with
 the test results. Report unavailable node, Tigris, or hardware checks as pending.
+
+### Required configuration extensions
+
+Use `type: "confext"` to run the target host's
+`/usr/lib/yeet/activate-confext %i` after a verified update. Set
+`required: true` to add the ensure instance to `yeet-required.target`.
+Install the target, ensure template and activation helper on the host first.
+Omit both options for staging only.
+
+Pass `extensionRelease: {id: "hydaelyn", level: "1", scope: "system"}`
+to both `confext.build` and `sysupdate.build` to set compatibility metadata
+for the payload and bootstrap. Both accept UTC versions like
+`v2026.12.31.1842` as well as semantic versions.

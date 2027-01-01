@@ -9,19 +9,26 @@ import (
 	"github.com/goreleaser/nfpm/v2/files"
 )
 
+type ExtensionRelease struct {
+	ID    string `json:"id"`
+	Level string `json:"level"`
+	Scope string `json:"scope"`
+}
+
 type Package struct {
-	Verity      bool     `json:"verity"`
-	Name        string   `json:"name"`
-	Version     string   `json:"version"`
-	Description string   `json:"description"`
-	Homepage    string   `json:"homepage"`
-	Group       string   `json:"group"`
-	License     string   `json:"license"`
-	Platform    string   `json:"platform"` // if not set, default to linux
-	Goarch      string   `json:"goarch"`
-	Replaces    []string `json:"replaces"`
-	Depends     []string `json:"depends"`
-	Recommends  []string `json:"recommends"`
+	ExtensionRelease *ExtensionRelease `json:"extensionRelease,omitempty"`
+	Verity           bool              `json:"verity"`
+	Name             string            `json:"name"`
+	Version          string            `json:"version"`
+	Description      string            `json:"description"`
+	Homepage         string            `json:"homepage"`
+	Group            string            `json:"group"`
+	License          string            `json:"license"`
+	Platform         string            `json:"platform"` // if not set, default to linux
+	Goarch           string            `json:"goarch"`
+	Replaces         []string          `json:"replaces"`
+	Depends          []string          `json:"depends"`
+	Recommends       []string          `json:"recommends"`
 
 	ImageModes    map[string]os.FileMode `json:"imageModes,omitempty"`
 	EmptyDirs     []string               `json:"emptyDirs"`     // rpm destination path

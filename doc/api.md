@@ -1,6 +1,6 @@
 # Yeetfile API
 
-Yeet uses [goja](https://pkg.go.dev/github.com/dop251/goja#section-readme) to execute JavaScript. As such, it does not have access to NPM or other external JavaScript libraries. You also cannot import code/data from other files. These are not planned for inclusion into yeet. If functionality is required, it should be added to yeet itself.
+Yeet uses [goja](https://pkg.go.dev/github.com/dop251/goja#section-readme) to execute JavaScript. As such, it does not have access to NPM or other external JavaScript libraries. Use file.read or file.readJSON to read local data. JavaScript module imports are unavailable. These are not planned for inclusion into yeet. If functionality is required, it should be added to yeet itself.
 
 To make it useful, yeet exposes a bunch of helper objects full of tools. These tools fall in a few categories, each has its own section.
 
@@ -296,6 +296,35 @@ Usage:
 const goFiles = file.glob("**/*.go");
 const configs = file.glob("*.json");
 const srcOnly = file.glob("src/**/*.ts");
+```
+
+### `file.read`
+
+`file.read(path)` returns the file contents as a string, including trailing newlines.
+
+### `file.readJSON`
+
+`file.readJSON(path)` reads a file and parses it with JavaScript's `JSON.parse`.
+Invalid JSON raises an exception.
+
+```js
+const fleet = file.readJSON("fleet.json");
+const key = file.read("alice.pub").trim();
+```
+
+### `file.write`
+
+`file.write(path, contents)` creates missing parent directories and writes a string.
+It replaces any existing contents and adds no newline.
+
+### `file.touch`
+
+`file.touch(path)` creates missing parent directories and an empty file.
+If the file exists, it updates the timestamps and preserves the contents.
+
+```js
+file.write(`${out}/etc/example.conf`, "enabled=true\n");
+file.touch(`${out}/etc/example/ready`);
 ```
 
 ### `file.install`

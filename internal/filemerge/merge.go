@@ -11,7 +11,7 @@ import (
 )
 
 // Merge copies the contents of src into dst without replacing existing files.
-// It preserves symlinks as data and refuses to traverse destination symlinks.
+// It resolves the destination root and preserves symlinks within the source tree.
 func Merge(src, dst string) error {
 	if src == "" || dst == "" {
 		return errors.New("file.merge requires source and destination directories")
@@ -35,10 +35,14 @@ func Merge(src, dst string) error {
 	if err != nil {
 		return err
 	}
+	dst, err = resolveDestination(dst)
+	if err != nil {
+		return err
+	}
 	if contains(src, dst) || contains(dst, src) {
 		return fmt.Errorf("file.merge: overlapping directories %q and %q", src, dst)
 	}
-	if err := makeDestination(dst); err != nil {
+	if err := os.MkdirAll(dst, 0755); err != nil {
 		return err
 	}
 	root, err := os.OpenRoot(dst)
@@ -89,24 +93,22 @@ func contains(parent, child string) bool {
 	return err == nil && filepath.IsLocal(rel)
 }
 
-// Unlike MkdirAll, check every ancestor, including those that already exist.
-func makeDestination(path string) error {
-	if parent := filepath.Dir(path); parent != path {
-		if err := makeDestination(parent); err != nil {
-			return err
-		}
+// Resolve existing ancestors before checking overlap. Creating the missing
+// directories first could modify the source through an alias.
+func resolveDestination(path string) (string, error) {
+	_, err := os.Lstat(path)
+	if err == nil {
+		return filepath.EvalSymlinks(path)
 	}
-	info, err := os.Lstat(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return os.Mkdir(path, 0755)
+	parent := filepath.Dir(path)
+	if !errors.Is(err, fs.ErrNotExist) || parent == path {
+		return "", err
 	}
+	resolved, err := resolveDestination(parent)
 	if err != nil {
-		return err
+		return "", err
 	}
-	if !info.IsDir() {
-		return fmt.Errorf("file.merge: expected directory at %q", path)
-	}
-	return nil
+	return filepath.Join(resolved, filepath.Base(path)), nil
 }
 
 func copyFile(root *os.Root, source, name string) error {

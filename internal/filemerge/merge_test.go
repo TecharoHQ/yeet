@@ -59,6 +59,28 @@ func TestMerge(t *testing.T) {
 	}
 }
 
+func TestDestinationSymlink(t *testing.T) {
+	src, dst := t.TempDir(), t.TempDir()
+	alias := filepath.Join(t.TempDir(), "alias")
+	must(t, os.Symlink(dst, alias))
+	must(t, os.WriteFile(filepath.Join(src, "file"), []byte("ok"), 0600))
+	for _, suffix := range []string{"", "missing/nested"} {
+		must(t, Merge(src, filepath.Join(alias, suffix)))
+		got, err := os.ReadFile(filepath.Join(dst, suffix, "file"))
+		must(t, err)
+		if string(got) != "ok" {
+			t.Fatalf("got %q", got)
+		}
+	}
+	// A missing child must not be created through a link back into the source.
+	if err := Merge(dst, filepath.Join(alias, "new")); err == nil {
+		t.Fatal("accepted alias into source")
+	}
+	if _, err := os.Stat(filepath.Join(dst, "new")); !os.IsNotExist(err) {
+		t.Fatalf("source modified: %v", err)
+	}
+}
+
 func TestRejectConflicts(t *testing.T) {
 	src, dst, other := t.TempDir(), t.TempDir(), t.TempDir()
 	must(t, os.Mkdir(filepath.Join(src, "sub"), 0755))
@@ -71,8 +93,7 @@ func TestRejectConflicts(t *testing.T) {
 		{"overlap", src, filepath.Join(src, "new")},
 		{"self", src, src},
 		{"nested symlink", src, dst},
-		{"root symlink", src, filepath.Join(dst, "sub")},
-		{"ancestor symlink", src, filepath.Join(dst, "sub", "new")},
+		{"root alias to source", other, filepath.Join(dst, "sub")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if err := Merge(tc.source, tc.target); err == nil {

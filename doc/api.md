@@ -319,12 +319,13 @@ directory. It creates missing directories and merges existing directories.
 file.merge("./configuration", `${out}/etc`);
 ```
 
-Yeet copies symbolic links without following them. It preserves regular file
+Yeet resolves symbolic links in the path you pass as `dest`. It copies source
+links without following them. It preserves regular file
 permissions where the host supports them. Use `imageModes` to specify Linux
 permissions on other hosts.
 
 The merge fails on file collisions, special files, overlapping trees, or
-symbolic links in the destination path. An error can leave a partial copy.
+attempts to traverse a symbolic link inside the destination tree. An error can leave a partial copy.
 Use a fresh build directory for each package.
 
 ### `file.symlink`

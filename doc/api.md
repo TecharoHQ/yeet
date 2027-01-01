@@ -83,6 +83,9 @@ Usage:
 
 `confext.build(package);`
 
+To target a specific OS, pass `extensionRelease: {id: "hydaelyn", level: "1", scope: "system"}`.
+Yeet writes the release file. Leave the release directory empty in the callback.
+
 For more information about configuration extensions, see the [systemd-sysext documentation](https://www.freedesktop.org/software/systemd/man/latest/systemd-sysext.html).
 
 ## `portable`
@@ -133,7 +136,7 @@ See [signed GPT images](verity.md) for the credentials and publication gate.
 Build signed update channels for portable services, sysexts, and confexts. Publish
 those channels to Tigris through its S3 API. Each component has its own channel.
 By default, the operator controls payload activation after each download.
-The optional `type: "sysext"` enables activation through the host's helper.
+The optional `type: "sysext"` or `type: "confext"` enables activation through the host's helper.
 
 See the [sysupdate guide](sysupdate.md) for signing, trusted bootstrap installation,
 publication recovery, and node acceptance tests.
@@ -169,17 +172,19 @@ guard handles image builds that the `--filter` expression skips.
 
 All input fields except `type` and `verity` are required:
 
-| Field                | Meaning                                                                                       |
-| :------------------- | :-------------------------------------------------------------------------------------------- |
-| `component`          | Named sysupdate component, such as `ingressd`.                                                |
-| `version`            | Package version used in the channel filename.                                                 |
-| `goarch`             | Go architecture used in the channel path and filename.                                        |
-| `verity`             | Set to `true` for signed GPT images and a signed GPT bootstrap. Defaults to `false`.          |
-| `image`              | Existing image path. Yeet preserves its bytes.                                                |
-| `type`               | Optional. `"sysext"` enables automatic activation on compatible hosts. Omit for staging only. |
-| `baseURL`            | Public HTTPS root for channels, without the component or architecture.                        |
-| `outputDir`          | Local root for the channel and bootstrap outputs.                                             |
-| `signingFingerprint` | Full fingerprint of the signing key or signing subkey in GnuPG.                               |
+| Field                | Meaning                                                                                      |
+| :------------------- | :------------------------------------------------------------------------------------------- |
+| `component`          | Named sysupdate component, such as `ingressd`.                                               |
+| `version`            | Package version used in the channel filename.                                                |
+| `goarch`             | Go architecture used in the channel path and filename.                                       |
+| `verity`             | Set to `true` for signed GPT images and a signed GPT bootstrap. Defaults to `false`.         |
+| `image`              | Existing image path. Yeet preserves its bytes.                                               |
+| `type`               | Optional. Use `"sysext"` or `"confext"` for activation. Omit for staging only.               |
+| `required`           | Include the ensure instance in the host's yeet-required.target. Requires an activation type. |
+| `extensionRelease`   | Bootstrap compatibility metadata. Use the same object as in confext.build.                   |
+| `baseURL`            | Public HTTPS root for channels, without the component or architecture.                       |
+| `outputDir`          | Local root for the channel and bootstrap outputs.                                            |
+| `signingFingerprint` | Full fingerprint of the signing key or signing subkey in GnuPG.                              |
 
 Unsupported nonempty `type` values cause an error. An empty string retains
 staging-only behavior. `type: "sysext"` requires Hydaelyn or [Yeet base](sysupdate.md#install-yeet-base) to supply

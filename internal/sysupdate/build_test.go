@@ -242,7 +242,7 @@ func TestBuildBootstrapActivation(t *testing.T) {
 }
 
 func TestBuildRejectsUnsupportedType(t *testing.T) {
-	for _, imageType := range []string{"portable", "confext", "SYSEXT", "unknown"} {
+	for _, imageType := range []string{"portable", "SYSEXT", "unknown"} {
 		t.Run(imageType, func(t *testing.T) {
 			o := buildOptions(t, strings.Repeat("A", 40))
 			o.Type = imageType

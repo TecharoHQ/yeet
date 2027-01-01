@@ -8,8 +8,11 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"strings"
 	"text/template"
+	"time"
 
 	"github.com/Masterminds/semver/v3"
 	"github.com/TecharoHQ/yeet"
@@ -37,6 +40,14 @@ func Confext(p pkgmeta.Package) (foutpath string, err error) {
 
 // ConfextTo builds a confext in dest without changing the global package destination.
 func ConfextTo(p pkgmeta.Package, dest string) (foutpath string, err error) {
+	metadata := confextReleaseTemplate
+	if r := p.ExtensionRelease; r != nil {
+		valid := regexp.MustCompile("^[a-zA-Z0-9_.-]+$")
+		if !valid.MatchString(r.ID) || !valid.MatchString(r.Level) || (r.Scope != "system" && r.Scope != "initrd" && r.Scope != "portable") {
+			return "", fmt.Errorf("invalid confext extensionRelease")
+		}
+		metadata = fmt.Sprintf("ID=%s\nCONFEXT_LEVEL=%s\nCONFEXT_SCOPE=%s\nEXTENSION_RELOAD_MANAGER=1\n", r.ID, r.Level, r.Scope)
+	}
 	oldBuild := p.Build
 	buildFunc := func(bi pkgmeta.BuildInput) {
 		oldBuild(bi)
@@ -45,7 +56,18 @@ func ConfextTo(p pkgmeta.Package, dest string) (foutpath string, err error) {
 			panic(err)
 		}
 		release := filepath.Join(bi.Output, "etc", "extension-release.d", "extension-release."+p.Name)
-		if err := os.WriteFile(release, []byte(confextReleaseTemplate), 0644); err != nil {
+		if p.ExtensionRelease != nil {
+			entries, err := os.ReadDir(filepath.Dir(release))
+			if err != nil {
+				panic(err)
+			}
+			for _, entry := range entries {
+				if strings.HasPrefix(entry.Name(), "extension-release.") {
+					panic(fmt.Errorf("extensionRelease conflicts with %q", entry.Name()))
+				}
+			}
+		}
+		if err := os.WriteFile(release, []byte(metadata), 0644); err != nil {
 			panic(err)
 		}
 		if err := os.Chmod(release, 0644); err != nil {
@@ -216,7 +238,8 @@ func buildTo(p pkgmeta.Package, method, dest string) (foutpath string, err error
 		p.Version = internal.GitVersion()
 	}
 
-	if _, err := semver.NewVersion(p.Version); err != nil {
+	_, calendarErr := time.Parse("v2006.01.02.1504", p.Version)
+	if _, err := semver.NewVersion(p.Version); err != nil && calendarErr != nil {
 		return "", fmt.Errorf("invalid version %q: %w", p.Version, err)
 	}
 

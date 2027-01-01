@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/Masterminds/semver/v3"
@@ -41,7 +42,8 @@ func validateVersion(version string) error {
 	if !versionField.MatchString(version) {
 		return fmt.Errorf("invalid version field %q", version)
 	}
-	if _, err := semver.NewVersion(version); err != nil {
+	_, calendarErr := time.Parse("v2006.01.02.1504", version)
+	if _, err := semver.NewVersion(version); err != nil && calendarErr != nil {
 		return fmt.Errorf("invalid version %q: %w", version, err)
 	}
 	return nil

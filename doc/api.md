@@ -464,6 +464,46 @@ Usage:
 );
 ```
 
+## `userdb`
+
+### `userdb.build`
+
+Create a directory of systemd user and group records. The return value is its
+absolute path. Reuse this directory in multiple builds during the same Yeet
+invocation. Yeet removes it when the script finishes.
+
+```js
+const records = userdb.build({
+  accounts: [
+    {
+      name: "alice",
+      uid: 1000,
+      homeDirectory: "/home/alice",
+      shell: "/bin/bash",
+      sshAuthorizedKeys: [alicePublicKey],
+      groups: ["ops", "systemd-journal"],
+    },
+  ],
+  groups: [{ name: "ops", gid: 2000, members: ["alice"] }],
+});
+```
+
+Each account requires a name and UID. Yeet creates a private group with the
+same name. Its GID defaults to the UID. To use a shared primary group, set
+`privateGroup: false` and specify `gid`. Each explicit group requires a name
+and GID. Only the `regular` disposition is supported.
+
+Use account `groups` or group `members` to specify memberships. References
+can include names supplied by the host. Repeated memberships generate one
+record. Duplicate names or IDs within the same namespace cause a build error.
+
+Install the directory contents under `/etc/userdb` in a confext. Preserve
+the relative numeric symlinks, public records (0644), and SSH key records
+(`*.user-privileged`, 0600). The build host must support symbolic links,
+Unix permissions and colons in filenames. Supply one OpenSSH public key per
+array entry, without options or line breaks. A trailing comment is optional.
+Supply any rules for creating home directories separately.
+
 ## `yeet`
 
 This contains various "other" functions that don't have a good place to put them.

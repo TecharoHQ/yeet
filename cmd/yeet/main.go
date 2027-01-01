@@ -330,8 +330,8 @@ func main() {
 		"goarch":   runtime.GOARCH,
 	})
 
+	defer registerUserDB(vm)()
 	if _, err := vm.RunScript(*fname, string(data)); err != nil {
-		fmt.Fprintf(os.Stderr, "error running %s: %v", *fname, err)
-		os.Exit(1)
+		panic(fmt.Errorf("error running %s: %w", *fname, err))
 	}
 }

@@ -17,6 +17,7 @@ import (
 	yeetver "github.com/TecharoHQ/yeet"
 	"github.com/TecharoHQ/yeet/confyg/flagconfyg"
 	"github.com/TecharoHQ/yeet/internal/fileglob"
+	"github.com/TecharoHQ/yeet/internal/filemerge"
 	"github.com/TecharoHQ/yeet/internal/filter"
 	"github.com/TecharoHQ/yeet/internal/gitea"
 	"github.com/TecharoHQ/yeet/internal/mkapk"
@@ -263,7 +264,8 @@ func main() {
 			}
 			return os.Symlink(target, name)
 		},
-		"glob": fileGlob,
+		"glob":  fileGlob,
+		"merge": filemerge.Merge,
 	})
 
 	registerFileOps(vm)

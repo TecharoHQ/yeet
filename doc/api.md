@@ -369,6 +369,24 @@ Usage:
 file.install("LICENSE", `${doc}/LICENSE`);
 ```
 
+### `file.merge`
+
+`file.merge(src, dest)` copies the contents of a directory into a separate
+directory. It creates missing directories and merges existing directories.
+
+```js
+file.merge("./configuration", `${out}/etc`);
+```
+
+Yeet resolves symbolic links in the path you pass as `dest`. It copies source
+links without following them. It preserves regular file
+permissions where the host supports them. Use `imageModes` to specify Linux
+permissions on other hosts.
+
+The merge fails on file collisions, special files, overlapping trees, or
+attempts to traverse a symbolic link inside the destination tree. An error can leave a partial copy.
+Use a fresh build directory for each package.
+
 ### `file.symlink`
 
 `file.symlink(target, name)` creates parent directories and a symbolic link

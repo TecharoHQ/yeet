@@ -266,6 +266,7 @@ func main() {
 		"glob": fileGlob,
 	})
 
+	registerFileOps(vm)
 	vm.Set("git", map[string]any{
 		"repoRoot": func() string {
 			return runcmd("git", "rev-parse", "--show-toplevel")

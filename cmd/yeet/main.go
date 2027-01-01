@@ -232,6 +232,7 @@ func main() {
 		return result
 	})
 
+	registerCalver(vm)
 	registerSysupdate(ctx, vm)
 
 	vm.Set("confext", map[string]any{

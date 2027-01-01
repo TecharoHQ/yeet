@@ -1,3 +1,13 @@
+# [0.16.0](https://github.com/TecharoHQ/yeet/compare/v0.15.0...v0.16.0) (2027-01-01)
+
+### Features
+
+- **calver:** generate UTC calendar versions from Yeetfiles ([#112](https://github.com/TecharoHQ/yeet/issues/112)) ([f2aadc5](https://github.com/TecharoHQ/yeet/commit/f2aadc5bcfb4c0bb0a022b1ca5312f17e8f6ef26))
+- **file:** merge directory trees into package builds ([#113](https://github.com/TecharoHQ/yeet/issues/113)) ([322a403](https://github.com/TecharoHQ/yeet/commit/322a403c226cc4cc4e98f277fa28e03965000410))
+- **file:** read text and JSON, write files and create markers ([#114](https://github.com/TecharoHQ/yeet/issues/114)) ([416805f](https://github.com/TecharoHQ/yeet/commit/416805f28c4bc8f51c757cd5f8a794ad3f6b9a72))
+- **sysupdate:** support confext activation and required components ([#116](https://github.com/TecharoHQ/yeet/issues/116)) ([273b4c5](https://github.com/TecharoHQ/yeet/commit/273b4c5c5ff95d3c98ba6e2bd068751285e5a5ef))
+- **userdb:** generate systemd account and group records ([#115](https://github.com/TecharoHQ/yeet/issues/115)) ([f9b9d4e](https://github.com/TecharoHQ/yeet/commit/f9b9d4e772f871d65fac3c614145582808d19b02))
+
 # [0.15.0](https://github.com/TecharoHQ/yeet/compare/v0.14.0...v0.15.0) (2026-12-30)
 
 ### Features

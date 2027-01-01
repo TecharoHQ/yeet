@@ -14,6 +14,31 @@ Example:
 $`CGO_ENABLED=0 GOARCH=amd64 GOOS=linux go build -s -w -extldflags "-static" -X "within.website/x.Version=${git.tag()}"`;
 ```
 
+## `calver`
+
+Both helpers return a UTC version string in the format `vYYYY.MM.DD.HHMM`.
+They discard seconds and fractional seconds without rounding.
+Two releases in the same minute have the same version.
+
+### `calver.now`
+
+Call `calver.now()` once per release. Reuse the result for all architectures.
+
+```js
+const version = calver.now();
+```
+
+### `calver.at`
+
+Use `calver.at(timestamp)` to reproduce a version from a known build time.
+Supply an RFC3339 timestamp with `Z` or a numeric offset.
+Invalid timestamps throw an exception.
+
+```js
+calver.at("2026-12-31T18:42:59.999Z"); // "v2026.12.31.1842"
+calver.at("2026-12-31T23:30:00-05:00"); // "v2027.01.01.0430"
+```
+
 ## `deb`
 
 Helpers for building Debian packages.
